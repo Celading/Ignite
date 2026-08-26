@@ -2,8 +2,10 @@ package ignite.native_h2
 
 import jinguissl.live.{
     ContractTls13IncrementalServerReadyRuntime,
+    ContractTlsAlertDescription,
     ContractTlsRecordChannel,
-    ContractTlsRecordContentType
+    ContractTlsRecordContentType,
+    contractTlsDecodeAlertPayload
 }
 import std.collection.ArrayList
 import std.net.TcpSocket
@@ -50,9 +52,12 @@ public class NativeH2JinguiServerTransport <: NativeH2DuplexTransport {
             if (record.size == 0) {
                 return 0
             }
-            let opened = channel.openApplicationData(nativeH2TlsToByteArray(record))
-            for (value in opened) {
-                plaintext.add(UInt8(value))
+            match (openNativeH2JinguiServerRecord(channel, record)) {
+                case Some(opened) =>
+                    for (value in opened) {
+                        plaintext.add(value)
+                    }
+                case None => return 0
             }
         }
         let available = plaintext.size - plaintextOffset
@@ -134,6 +139,27 @@ public class NativeH2JinguiServerTransport <: NativeH2DuplexTransport {
         }
         Array<UInt8>()
     }
+}
+
+func openNativeH2JinguiServerRecord(
+    channel: ContractTlsRecordChannel,
+    record: Array<UInt8>
+): ?Array<UInt8> {
+    let plain = channel.open(nativeH2TlsToByteArray(record))
+    if (plain.contentType == ContractTlsRecordContentType.Alert) {
+        let alert = contractTlsDecodeAlertPayload(plain.fragment)
+        if (alert.description == ContractTlsAlertDescription.AlertCloseNotify) {
+            return None
+        }
+        throw Exception("native H2 TLS peer alert: " + alert.description.toString())
+    }
+    if (plain.contentType != ContractTlsRecordContentType.ApplicationData) {
+        throw Exception(
+            "native H2 TLS expected application data, got " +
+                plain.contentType.toString()
+        )
+    }
+    Some(nativeH2TlsToUInt8Array(plain.fragment))
 }
 
 func nativeH2TlsToByteArray(values: Array<UInt8>): Array<Byte> {

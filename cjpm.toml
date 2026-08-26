@@ -38,6 +38,7 @@
     "src/native_h2/server_drain_internal_test.cj",
     "src/native_h2/server_streaming_internal_test.cj",
     "src/native_h2/settings_internal_test.cj",
+    "src/native_h2/tls_server_transport_internal_test.cj",
     "src/native_tls/client_transport_internal_test.cj",
     "src/native_tls/protocol_selection_internal_test.cj"
   ]
