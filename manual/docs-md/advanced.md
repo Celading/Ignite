@@ -268,17 +268,19 @@ app.onShutdown({
 - `onError` 负责统一错误语义
 - `onShutdown` 负责资源释放与退出前清理
 
-Native socket engine 的 `shutdown()` 会先停止新连接，再关闭当前登记的
-accepted socket；监听任务会用有界窗口等待已派发 connection turn 结算。因此，
-调用方如果需要确认监听侧已经退出，应同时等待自己的 `app.listen(...)` 任务返回。
-普通 Native H1 与自定义 hook 路径的这条合同是连接所有权与强制停机收敛，不是
-HTTP/2 GOAWAY/request drain 承诺。
+Native socket engine 的 `shutdown()` 会先停止新连接。普通 Native H1 会给已经开始的
+request turn 最多 5 秒完成当前响应；尚未提交响应头时会写入 `Connection: close`，
+响应头已经提交的 streaming turn 不能被追溯改写，但仍会在当前 turn 结束后关闭物理
+连接并拒绝下一次 keep-alive 请求。空闲连接、超时未完成的 handler 和其他残留
+accepted socket 随后会被强制关闭。监听任务会用有界窗口等待已派发 connection turn
+结算，因此调用方如果需要确认监听侧已经退出，应同时等待自己的 `app.listen(...)`
+任务返回。这是 Native H1 当前请求排空，不是 HTTP/2 GOAWAY 合同，也不替部署层摘流。
 
 低层引擎接入方可以通过 `SocketServerEngineShell` 的
 `acceptedConnectionShutdownDrainHook` 在停止 accept 与强制关闭 accepted socket
 之间插入协议级 drain。该 hook 必须自行保持等待有界；即使 hook 抛出异常，引擎也会
-在 `finally` 中继续强制关闭残留 socket。只传普通 TLS/H2 runtime hook 不会隐式启用
-drain。
+在 `finally` 中继续强制关闭残留 socket。显式 hook 会接管默认 Native H1 request
+等待阶段；只传普通 TLS/H2 runtime hook 不会隐式启用 H2 drain。
 
 显式 `useExperimentalNativeTlsH2SocketServerEngine(app)` 路径会在关闭新 accept 后，
 先发送 NO_ERROR GOAWAY，并给已经接收的 H2 stream 最多 5 秒完成窗口；超时后仍会

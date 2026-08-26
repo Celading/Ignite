@@ -62,8 +62,8 @@ app.listen("127.0.0.1", 3443)
 该入口的 `app.shutdown()` 按固定顺序停机：先停止新 accept，再向已经建立的 H2
 连接发送 NO_ERROR GOAWAY，等待已接收 stream 最多 5 秒，最后强制关闭仍未结算的
 accepted socket。GOAWAY 不会替代部署层摘流，也不会让超时或阻塞的业务 handler
-无限等待；普通 Native H1 和自定义 `SocketServerEngineShell` hook 不自动获得这条
-H2 drain 合同。
+无限等待。普通 Native H1 只执行“当前已开始 request 最多 5 秒、随后关闭连接”的
+H1 排空；自定义 `SocketServerEngineShell` hook 也不自动获得这条 H2 drain 合同。
 
 ## Native H2 RestClient
 

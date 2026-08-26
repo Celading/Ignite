@@ -228,6 +228,22 @@ public class SocketServerEngineShellRuntimeControl {
         false
     }
 
+    func awaitInFlightRequestsSettled(
+        timeout!: Duration = Duration.second * 5
+    ): Bool {
+        let startedAt = MonoTime.now()
+        while (true) {
+            if (_runtimeCounters.snapshot().inFlightRequests == 0) {
+                return true
+            }
+            if (MonoTime.now() - startedAt >= timeout) {
+                return false
+            }
+            sleep(Duration.millisecond * 5)
+        }
+        false
+    }
+
     func keepAliveWaitStarted(): Unit {
         _runtimeCounters.keepAliveWaitStarted()
     }
@@ -1088,7 +1104,8 @@ func serveSocketServerEngineShellSocketTurns(
             if (carrier.hasLiveResponseWriter()) {
                 carrier.finishLiveResponseWriter()
             } else {
-                let closeAfterWrite = !keepAliveAfterWrite
+                let closeAfterWrite =
+                    !keepAliveAfterWrite || control.shutdownRequested()
                 writeSocketServerEngineShellResponse(
                     socket,
                     request,
@@ -1098,7 +1115,7 @@ func serveSocketServerEngineShellSocketTurns(
             }
             control.requestCompleted()
             requestStarted = false
-            if (keepAliveAfterWrite) {
+            if (keepAliveAfterWrite && !control.shutdownRequested()) {
                 keepAliveWaitActive = true
             } else {
                 moreTurns = false

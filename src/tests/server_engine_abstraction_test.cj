@@ -321,6 +321,108 @@ public class ServerEngineAbstractionTestSuite {
     }
 
     @TestCase
+    public func testSocketServerEngineShellShutdownDrainsStartedNativeH1Request(): Unit {
+        let handlerStarted = AtomicInt64(0)
+        let releaseHandler = AtomicInt64(0)
+        let shutdownHookEntered = AtomicInt64(0)
+        let laterHandlerRuns = AtomicInt64(0)
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.onShutdown({ =>
+            let _ = shutdownHookEntered.fetchAdd(1)
+        })
+        app.get("/native-h1-shutdown-drain", { ctx =>
+            let _ = handlerStarted.fetchAdd(1)
+            while (releaseHandler.load() == 0) {
+                sleep(Duration.millisecond * 5)
+            }
+            let _ = ctx.sendString("native-h1-shutdown-drained")
+        })
+        app.get("/native-h1-shutdown-later", { ctx =>
+            let _ = laterHandlerRuns.fetchAdd(1)
+            let _ = ctx.sendString("must-not-run")
+        })
+        let engine = SocketServerEngineShell(selectionLabel: "default-cleartext")
+        app.serverEngine(engine)
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let socket = TcpSocket(IPSocketAddress.parse("127.0.0.1:${port}"))
+        let serverFuture = spawn {
+            app.listen("127.0.0.1", port)
+        }
+        var shutdownFuture: ?Future<Unit> = None
+        try {
+            waitForShellReady(app, port)
+            socket.readTimeout = Some(Duration.second * 2)
+            socket.connect()
+            socket.write(
+                (
+                    "GET /native-h1-shutdown-drain HTTP/1.1\r\n" +
+                    "Host: localhost\r\nConnection: keep-alive\r\n\r\n"
+                ).toArray()
+            )
+
+            var attempts: Int64 = 0
+            while (handlerStarted.load() == 0 && attempts < 100) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(handlerStarted.load(), Int64(1))
+
+            let stopping = spawn { app.shutdown() }
+            shutdownFuture = Some(stopping)
+            attempts = 0
+            while (shutdownHookEntered.load() == 0 && attempts < 100) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(shutdownHookEntered.load(), Int64(1))
+            sleep(Duration.millisecond * 20)
+            let _ = releaseHandler.fetchAdd(1)
+
+            let response = readSocketServerEngineShellResponseFrame(socket)
+            @Assert(contains(response, "native-h1-shutdown-drained"), true)
+            @Assert(contains(response.toAsciiLower(), "connection: close"), true)
+
+            try {
+                socket.write(
+                    (
+                        "GET /native-h1-shutdown-later HTTP/1.1\r\n" +
+                        "Host: localhost\r\nConnection: close\r\n\r\n"
+                    ).toArray()
+                )
+            } catch (_: Exception) {}
+            sleep(Duration.millisecond * 50)
+            @Assert(laterHandlerRuns.load(), Int64(0))
+
+            stopping.get(Duration.second * 2)
+            let _ = serverFuture.get(Duration.second * 2)
+            @Assert(
+                engine.runtimeCounterSnapshot().activeConnections,
+                Int64(0)
+            )
+        } finally {
+            if (releaseHandler.load() == 0) {
+                let _ = releaseHandler.fetchAdd(1)
+            }
+            app.shutdown()
+            if (!socket.isClosed()) {
+                socket.close()
+            }
+            if (let Some(stopping) <- shutdownFuture) {
+                try {
+                    stopping.get(Duration.second)
+                } catch (_: Exception) {
+                    stopping.cancel()
+                }
+            }
+            try {
+                let _ = serverFuture.get(Duration.second)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
+        }
+    }
+
+    @TestCase
     public func testSocketServerEngineShellDirectTlsListenContainsTypedSocketEndAndServesLaterSniH2Connection(): Unit {
         let acceptLimitEnv = "IGNITE_SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT"
         setVariable(acceptLimitEnv, "2")

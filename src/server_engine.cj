@@ -3641,12 +3641,15 @@ public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouc
 
     public override func shutdown(): Unit {
         _runtimeControl.requestStopAccepting(
-            deferAcceptedConnectionShutdown:
-                _acceptedConnectionShutdownDrainHook.isSome()
+            deferAcceptedConnectionShutdown: true
         )
         try {
             if (let Some(drain) <- _acceptedConnectionShutdownDrainHook) {
                 drain()
+            } else {
+                let _ = _runtimeControl.awaitInFlightRequestsSettled(
+                    timeout: Duration.second * 5
+                )
             }
         } finally {
             _runtimeControl.requestAcceptedConnectionShutdown()

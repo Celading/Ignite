@@ -333,6 +333,25 @@ public class SocketServerEngineShellInternalTestSuite {
     }
 
     @TestCase
+    public func testNativeH1RequestDrainWaitIsBoundedAndObservesSettlement(): Unit {
+        let control = SocketServerEngineShellRuntimeControl()
+        control.requestStarted()
+        @Assert(
+            control.awaitInFlightRequestsSettled(
+                timeout: Duration.millisecond * 20
+            ),
+            false
+        )
+        control.requestRejected(true)
+        @Assert(
+            control.awaitInFlightRequestsSettled(
+                timeout: Duration.millisecond * 20
+            ),
+            true
+        )
+    }
+
+    @TestCase
     public func testKeepAliveHeaderTimeoutCompletesConnectionTaskAndSettlesCounters(): Unit {
         let fixture = SocketServerEngineShellInternalFixture(
             Duration.millisecond * 100
