@@ -3,6 +3,7 @@ package ignite
 import ignite.native_tls.{NativeTlsApplicationProtocol, selectNativeTlsApplicationProtocol}
 import jinguissl.live.{
     ContractHttpServerAcceptedTransportSession,
+    ContractTls13IncrementalHandshakeStatus,
     ContractTls13IncrementalServerFinishRequest,
     ContractTls13IncrementalServerStartRequest,
     ContractTlsRecordContentType,
@@ -345,13 +346,28 @@ func serveSocketServerEngineShellStableTlsH2SocketTurns(
             throw Exception("native TLS server start failed: ${startOutcome.message}")
     }
     writeSocketServerEngineShellInitialTlsHandshake(accepted, start.records)
-    let finishOutcome = contractTryTls13FinishIncrementalHttpServerHandshake(
+    var finishOutcome = contractTryTls13FinishIncrementalHttpServerHandshake(
         ContractTls13IncrementalServerFinishRequest(
             start.continuation,
             start.continuation.pendingBytes,
             readSocketServerEngineShellTlsRecord(accepted)
         )
     )
+    var compatibilityRecordTurns: Int64 = 0
+    while (
+        !finishOutcome.ok &&
+        finishOutcome.status == ContractTls13IncrementalHandshakeStatus.NeedMoreBytes &&
+        compatibilityRecordTurns < 4
+    ) {
+        compatibilityRecordTurns += 1
+        finishOutcome = contractTryTls13FinishIncrementalHttpServerHandshake(
+            ContractTls13IncrementalServerFinishRequest(
+                start.continuation,
+                finishOutcome.pendingBytes,
+                readSocketServerEngineShellTlsRecord(accepted)
+            )
+        )
+    }
     let ready = match (finishOutcome.runtime) {
         case Some(value) => value
         case None =>
