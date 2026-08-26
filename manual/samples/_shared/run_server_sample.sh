@@ -118,13 +118,21 @@ if [[ -z "${RUNTIME_LIB_DIR}" ]]; then
   exit 1
 fi
 
-if [[ "${IGNITE_SAMPLE_SKIP_BUILD:-0}" == "1" ]]; then
+RUN_PREBUILT="${IGNITE_SAMPLE_RUN_PREBUILT:-0}"
+if [[ "${RUN_PREBUILT}" == "1" ]]; then
+  if [[ ! -x "${OUTPUT_BIN}" ]]; then
+    echo "[sample-runner] prebuilt sample is not executable: ${OUTPUT_BIN}" >&2
+    exit 1
+  fi
+  echo "[sample-runner] using prebuilt ${OUTPUT_BIN}"
+elif [[ "${IGNITE_SAMPLE_SKIP_BUILD:-0}" == "1" ]]; then
   echo "[sample-runner] skipping ignite package build (IGNITE_SAMPLE_SKIP_BUILD=1)"
 else
   echo "[sample-runner] building ignite package..."
   (cd "${ROOT}" && cjpm build)
 fi
 
+if [[ "${RUN_PREBUILT}" != "1" ]]; then
 COMMON_IMPORTS=(
   --import-path "${ROOT}/target/release"
   --import-path "${ROOT}/target/release/seajson"
@@ -187,8 +195,9 @@ cjc "${ROOT}/${SAMPLE_SOURCE}" \
   "${COMMON_LINKS[@]}" \
   -Woff unused \
   -o "${OUTPUT_BIN}"
+fi
 
-if [[ "${IGNITE_SAMPLE_COMPILE_ONLY:-0}" == "1" ]]; then
+if [[ "${RUN_PREBUILT}" != "1" && "${IGNITE_SAMPLE_COMPILE_ONLY:-0}" == "1" ]]; then
   echo "[sample-runner] compile-only mode; skipping run"
   exit 0
 fi

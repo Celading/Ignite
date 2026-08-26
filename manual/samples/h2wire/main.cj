@@ -13,6 +13,7 @@ let H2_FIXTURE_LINE = "ignite-h2-wire-file-block-0123456789abcdef\n"
 let H2_FIXTURE_BASE_COUNT: Int64 = 4096
 let H2_FIXTURE_MULTIPLIER_ENV = "IGNITE_H2_FIXTURE_MULTIPLIER"
 let H2_WRITE_TIMEOUT_SECS_ENV = "IGNITE_SAMPLE_WRITE_TIMEOUT_SECS"
+let H2_READY_FILE_ENV = "IGNITE_H2_READY_FILE"
 
 main() {
     let certFile = resolveTlsPath("IGNITE_SAMPLE_TLS_CERT")
@@ -36,6 +37,7 @@ main() {
         writeTimeout: effectiveWriteTimeout
     ))
     useExperimentalNativeTlsH2SocketServerEngine(app)
+    registerReadyFileHook(app)
 
     app.get("/", { ctx =>
         _ = ctx.json(#"{"ok":true,"sample":"h2wire","route":"root"}"#)
@@ -73,6 +75,22 @@ main() {
     println("[sample/h2wire] try: curl -k --http2 -N https://${H2_WIRE_HOST}:${H2_WIRE_PORT}/stream")
     println("[sample/h2wire] try: curl -k --http2 -o /tmp/ignite_h2_wire.out -D - https://${H2_WIRE_HOST}:${H2_WIRE_PORT}/file")
     app.listen(H2_WIRE_HOST, H2_WIRE_PORT)
+}
+
+func registerReadyFileHook(app: App): Unit {
+    if (let Some(rawPath) <- getVariable(H2_READY_FILE_ENV)) {
+        let readyFile = rawPath.trimAscii()
+        if (readyFile.size > 0) {
+            app.onStartupObserve({ event =>
+                if (event.phase == "ready") {
+                    writeTextFile(
+                        readyFile,
+                        "bound on ${event.addr}:${event.port}\n"
+                    )
+                }
+            })
+        }
+    }
 }
 
 func resolveTlsPath(envName: String): String {

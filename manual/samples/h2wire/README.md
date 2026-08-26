@@ -68,7 +68,9 @@ curl -k --http2 -D - -o /tmp/ignite_h2_wire.out https://127.0.0.1:18444/file
    - `cert decode`
    - `mainline build`
    legacy `key_decode` 仍保留，但只作为显式 diagnostic，不再是默认 staged path。
-3. 如果 guard 通过，再启动一个本地 TLS 服务；脚本先做有界的进程/启动错误门，不用空 TCP 或 curl 连接消耗 TLS accept turn
+3. 如果 guard 通过，先在 readiness 计时窗口外编译 attempt-local server，再启动本地 TLS 服务；
+   样例通过 `onStartupObserve(ready)` 写出 attempt-local ready file，脚本等待该标记，
+   不依赖可能缓冲的 stdout，也不用空 TCP 或 curl 连接消耗 TLS accept turn
 4. 然后直接用带超时的 Node 内建 `http2` 客户端完成真实 TLS/ALPN 验证：
    - ALPN 结果确实是 `h2`
    - `/stream` 没有 `Transfer-Encoding`
@@ -141,12 +143,12 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 | `IGNITE_H2SPEC_SPECS` | `generic` | h2spec 要跑的 case 列表 |
 | `IGNITE_H2SPEC_OUTPUT_DIR` | 独立 `/private/tmp` 目录 | server、raw log 与 JUnit 证据目录，拒绝复用 |
 | `IGNITE_H2SPEC_SKIP_GUARD` | `0` | 跳过 guard 直接起服务 |
-| `IGNITE_H2SPEC_HOST` | `127.0.0.1` | h2spec 目标地址 |
+| `IGNITE_H2SPEC_HOST` | `localhost` | h2spec SNI/目标地址；样例仍 bind `127.0.0.1` |
 | `IGNITE_H2SPEC_PORT` | `18444` | h2spec 目标端口 |
 | `IGNITE_H2SPEC_PREPARE_ONLY` | `0` | 只打印 h2spec 命令，不实际执行 |
 | `IGNITE_H2SPEC_STRICT` | `0` | h2spec strict mode |
 | `IGNITE_H2SPEC_DRYRUN` | `0` | 只展示 h2spec case 列表 |
-| `IGNITE_H2SPEC_READY_ATTEMPTS` | `300` | 等待 attempt-local sample 编译并就绪的 100ms 轮数 |
+| `IGNITE_H2SPEC_READY_ATTEMPTS` | `300` | 预编译完成后，等待 `onStartupObserve(ready)` 文件标记的 100ms 轮数；不建立 readiness TLS 连接 |
 | `IGNITE_STALL_DELAY_MS` | `35000` | stall 验证器：single 模式下客户端延迟读取的时间（ms） |
 | `IGNITE_STALL_PATH` | `/file` | stall 验证器：single 模式下请求路径 |
 | `IGNITE_STALL_CONCURRENCY` | `1` | stall 验证器：并发延迟请求数 |

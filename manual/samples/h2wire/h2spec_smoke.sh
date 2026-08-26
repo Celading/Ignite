@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 H2SPEC_BIN="${IGNITE_H2SPEC_BIN:-$(command -v h2spec || true)}"
 H2SPEC_DISPLAY_BIN="${H2SPEC_BIN:-h2spec}"
-HOST="${IGNITE_H2SPEC_HOST:-127.0.0.1}"
+HOST="${IGNITE_H2SPEC_HOST:-localhost}"
 PORT="${IGNITE_H2SPEC_PORT:-18444}"
 TARGET_PATH="${IGNITE_H2SPEC_PATH:-/}"
 PROFILE="${IGNITE_H2SPEC_PROFILE:-generic}"
@@ -17,9 +17,11 @@ DRYRUN_MODE="${IGNITE_H2SPEC_DRYRUN:-0}"
 OUTPUT_DIR="${IGNITE_H2SPEC_OUTPUT_DIR:-/private/tmp/ignite-h2spec-smoke/$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 SERVER_BIN="${IGNITE_H2SPEC_SERVER_BIN:-${OUTPUT_DIR}/ignite-h2spec-server}"
 SERVER_LOG="${OUTPUT_DIR}/server.log"
+SERVER_READY_FILE="${OUTPUT_DIR}/server.ready"
 H2SPEC_LOG="${OUTPUT_DIR}/h2spec.log"
 JUNIT_REPORT="${OUTPUT_DIR}/h2spec.junit.xml"
 H2SPEC_CMD=()
+READY_PROBE="${ROOT}/scripts/ci/wait-h2spec-server-ready.sh"
 
 if [[ -n "${IGNITE_H2SPEC_SPECS+x}" ]]; then
   PROFILE="custom"
@@ -116,27 +118,19 @@ if [[ "${SKIP_SERVER}" != "1" ]]; then
     SERVER_SKIP_BUILD=0
   fi
 
-  IGNITE_SAMPLE_SKIP_BUILD="${SERVER_SKIP_BUILD}" IGNITE_SAMPLE_OUTPUT_BIN="${SERVER_BIN}" \
-    "${ROOT}/manual/samples/h2wire/run.sh" >"${SERVER_LOG}" 2>&1 &
+  # Compile before the readiness window starts. Otherwise a slow Cangjie compile
+  # can be misreported as a listener-startup failure.
+  IGNITE_SAMPLE_SKIP_BUILD="${SERVER_SKIP_BUILD}" IGNITE_SAMPLE_COMPILE_ONLY=1 \
+    IGNITE_SAMPLE_OUTPUT_BIN="${SERVER_BIN}" \
+    "${ROOT}/manual/samples/h2wire/run.sh" >"${SERVER_LOG}" 2>&1
+
+  IGNITE_SAMPLE_RUN_PREBUILT=1 IGNITE_SAMPLE_OUTPUT_BIN="${SERVER_BIN}" \
+    IGNITE_H2_READY_FILE="${SERVER_READY_FILE}" \
+    "${ROOT}/manual/samples/h2wire/run.sh" >>"${SERVER_LOG}" 2>&1 &
   SERVER_PID="$!"
 
-  ready=0
-  for _ in $(seq 1 "${READY_ATTEMPTS}"); do
-    if ! kill -0 "${SERVER_PID}" >/dev/null 2>&1; then
-      echo "[sample/h2wire] server exited before h2spec could connect." >&2
-      echo "[sample/h2wire] inspect ${SERVER_LOG}" >&2
-      sed -n '1,160p' "${SERVER_LOG}" >&2
-      exit 1
-    fi
-    if curl -k --http2 --silent --fail "https://${HOST}:${PORT}${TARGET_PATH}" >/dev/null 2>&1; then
-      ready=1
-      break
-    fi
-    sleep 0.1
-  done
-
-  if [[ "${ready}" != "1" ]]; then
-    echo "[sample/h2wire] target path never became ready for h2spec." >&2
+  if ! "${READY_PROBE}" "${SERVER_PID}" "${SERVER_READY_FILE}" "${PORT}" "${READY_ATTEMPTS}"; then
+    echo "[sample/h2wire] server never reached the bound marker for h2spec." >&2
     echo "[sample/h2wire] inspect ${SERVER_LOG}" >&2
     sed -n '1,160p' "${SERVER_LOG}" >&2
     exit 1

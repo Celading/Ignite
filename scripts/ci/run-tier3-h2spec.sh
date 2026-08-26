@@ -105,6 +105,7 @@ preserve_first_failure() {
   cp "${METADATA}" "${OUTPUT_DIR}/first-failure/metadata.txt" 2>/dev/null || true
   if [[ -d "${SMOKE_DIR}" ]]; then
     cp "${SMOKE_DIR}/server.log" "${OUTPUT_DIR}/first-failure/server.log" 2>/dev/null || true
+    cp "${SMOKE_DIR}/server.ready" "${OUTPUT_DIR}/first-failure/server.ready" 2>/dev/null || true
     cp "${SMOKE_DIR}/h2spec.log" "${OUTPUT_DIR}/first-failure/h2spec.log" 2>/dev/null || true
   fi
 }

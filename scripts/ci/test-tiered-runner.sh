@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER="${ROOT}/scripts/ci/run-tiered-tests.sh"
 MOCK_CJPM="${ROOT}/scripts/ci/testing/mock-cjpm.sh"
 MOCK_H2SPEC="${ROOT}/scripts/ci/testing/mock-h2spec.sh"
+H2SPEC_READY_PROBE="${ROOT}/scripts/ci/wait-h2spec-server-ready.sh"
 SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-tiered-runner-selftest.XXXXXX)"
 
 cleanup() {
@@ -13,6 +14,30 @@ cleanup() {
   fi
 }
 trap cleanup EXIT INT TERM
+
+READY_FILE="${SELFTEST_ROOT}/server.ready"
+printf 'bound on 127.0.0.1:18444\n' >"${READY_FILE}"
+"${H2SPEC_READY_PROBE}" "$$" "${READY_FILE}" 18444 1
+
+MISSING_READY_FILE="${SELFTEST_ROOT}/missing-server.ready"
+: >"${MISSING_READY_FILE}"
+set +e
+"${H2SPEC_READY_PROBE}" "$$" "${MISSING_READY_FILE}" 18444 1 >/dev/null 2>&1
+missing_ready_exit="$?"
+set -e
+[[ "${missing_ready_exit}" -eq 1 ]]
+
+grep -q '^HOST="${IGNITE_H2SPEC_HOST:-localhost}"$' "${ROOT}/manual/samples/h2wire/h2spec_smoke.sh"
+grep -q 'IGNITE_SAMPLE_COMPILE_ONLY=1' "${ROOT}/manual/samples/h2wire/h2spec_smoke.sh"
+grep -q 'IGNITE_SAMPLE_RUN_PREBUILT=1' "${ROOT}/manual/samples/h2wire/h2spec_smoke.sh"
+grep -q 'IGNITE_H2_READY_FILE="${SERVER_READY_FILE}"' "${ROOT}/manual/samples/h2wire/h2spec_smoke.sh"
+grep -q 'registerReadyFileHook(app)' "${ROOT}/manual/samples/h2wire/main.cj"
+grep -q 'RUN_PREBUILT="${IGNITE_SAMPLE_RUN_PREBUILT:-0}"' \
+  "${ROOT}/manual/samples/_shared/run_server_sample.sh"
+if grep -E 'curl .*--http2.*READY|if curl -k --http2' "${ROOT}/manual/samples/h2wire/h2spec_smoke.sh" >/dev/null; then
+  echo "[tiered-tests-selftest] destructive curl readiness probe returned" >&2
+  exit 1
+fi
 
 FAIL_DIR="${SELFTEST_ROOT}/failure"
 set +e
