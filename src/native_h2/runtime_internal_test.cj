@@ -2424,6 +2424,99 @@ public class NativeH2RuntimeInternalTestSuite {
     }
 
     @TestCase
+    public func testConcurrentStreamLimitRefusesOnlyNewStream(): Unit {
+        let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+        listener.bind()
+        let port = (listener.localAddress as IPSocketAddress)?.port ??
+            throw Exception("native H2 concurrent stream limit test could not reserve loopback port")
+        let app = App()
+        app.get("/after-limit", { ctx =>
+            let _ = ctx.sendString("alive")
+        })
+        let serverFuture = spawn {
+            let accepted = listener.accept()
+            try {
+                serveNativeH2AppConnection(accepted, app)
+            } finally {
+                try { accepted.close() } catch (_: Exception) {}
+            }
+        }
+
+        let client = TcpSocket("127.0.0.1", port)
+        try {
+            client.connect(timeout: Some(Duration.second * 2))
+            client.readTimeout = Some(Duration.second * 3)
+            client.write(NATIVE_H2_PREFACE)
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(UInt8(0x4), UInt8(0), 0, Array<UInt8>())
+            )
+            let _ = nativeH2ReadFrame(client)
+            let _ = nativeH2ReadFrame(client)
+
+            var streamId: Int64 = 1
+            var opened: Int64 = 0
+            while (opened < NATIVE_H2_MAX_CONCURRENT_STREAMS) {
+                nativeH2WriteFrame(
+                    client,
+                    NativeH2Frame(
+                        UInt8(0x1), UInt8(0x4), streamId,
+                        nativeH2TestRequestHeaders("/held")
+                    )
+                )
+                streamId += 2
+                opened += 1
+            }
+
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(
+                    UInt8(0x1), UInt8(0x4), streamId,
+                    nativeH2TestRequestHeaders("/must-refuse")
+                )
+            )
+            let refused = nativeH2ReadFrame(client)
+            @Assert(refused.frameType, UInt8(0x3))
+            @Assert(refused.streamId, streamId)
+            @Assert(
+                nativeH2ClientDecode32Bit(refused.payload, 0),
+                NATIVE_H2_ERROR_REFUSED_STREAM
+            )
+
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(
+                    UInt8(0x3), UInt8(0), 1,
+                    nativeH2ErrorCodePayload(NATIVE_H2_ERROR_NO_ERROR)
+                )
+            )
+            streamId += 2
+            let afterLimitHeaders = nativeH2TestRequestHeaders("/after-limit")
+            afterLimitHeaders[0] = UInt8(0x82)
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(
+                    UInt8(0x1), UInt8(0x5), streamId,
+                    afterLimitHeaders
+                )
+            )
+
+            var sawAlive = false
+            while (!sawAlive) {
+                let frame = nativeH2ReadFrame(client)
+                if (frame.frameType == UInt8(0x0) && frame.streamId == streamId) {
+                    @Assert(String.fromUtf8(frame.payload), "alive")
+                    sawAlive = true
+                }
+            }
+        } finally {
+            try { client.close() } catch (_: Exception) {}
+            try { listener.close() } catch (_: Exception) {}
+            let _ = serverFuture.get(Duration.second * 2)
+        }
+    }
+
+    @TestCase
     public func testConcurrentLargeResponsesRecoverAcrossSharedWindow(): Unit {
         let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
         listener.bind()
