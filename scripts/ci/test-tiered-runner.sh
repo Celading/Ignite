@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER="${ROOT}/scripts/ci/run-tiered-tests.sh"
 MOCK_CJPM="${ROOT}/scripts/ci/testing/mock-cjpm.sh"
+MOCK_H2SPEC="${ROOT}/scripts/ci/testing/mock-h2spec.sh"
 SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-tiered-runner-selftest.XXXXXX)"
 
 cleanup() {
@@ -73,6 +74,56 @@ for attempt in 1 2; do
   [[ -f "${socket_wire_dir}/COMPLETE" ]]
   [[ "$(tail -n +2 "${socket_wire_dir}/summary.tsv" | wc -l | tr -d ' ')" -eq 6 ]]
 done
+
+TIER3_SUCCESS_DIR="${SELFTEST_ROOT}/tier3-success"
+IGNITE_TEST_H2SPEC_BIN="${MOCK_H2SPEC}" \
+IGNITE_H2SPEC_SKIP_GUARD=1 \
+IGNITE_H2SPEC_SKIP_SERVER=1 \
+  "${RUNNER}" --tier 3 --output-dir "${TIER3_SUCCESS_DIR}"
+
+[[ -f "${TIER3_SUCCESS_DIR}/COMPLETE" ]]
+tier3_success="${TIER3_SUCCESS_DIR}/attempts/tier3-h2spec-1/h2spec"
+[[ -f "${tier3_success}/COMPLETE" ]]
+[[ -f "${tier3_success}/smoke/h2spec.junit.xml" ]]
+grep -q '^profile=complete$' "${tier3_success}/metadata.txt"
+grep -q '^status=CONFORMANCE_PASS$' "${tier3_success}/metadata.txt"
+if grep -q ' generic\($\| \)' "${tier3_success}/smoke/command.txt"; then
+  echo "[tiered-tests-selftest] complete profile leaked generic selector" >&2
+  exit 1
+fi
+
+TIER3_FAILURE_DIR="${SELFTEST_ROOT}/tier3-failure"
+set +e
+IGNITE_TEST_H2SPEC_BIN="${MOCK_H2SPEC}" \
+IGNITE_H2SPEC_SKIP_GUARD=1 \
+IGNITE_H2SPEC_SKIP_SERVER=1 \
+IGNITE_TEST_MOCK_H2SPEC_FAIL=1 \
+  "${RUNNER}" --tier 3 --output-dir "${TIER3_FAILURE_DIR}"
+tier3_failure_exit="$?"
+set -e
+
+[[ "${tier3_failure_exit}" -eq 1 ]]
+tier3_failure="${TIER3_FAILURE_DIR}/attempts/tier3-h2spec-1/h2spec"
+[[ -f "${TIER3_FAILURE_DIR}/FAILED" ]]
+[[ -f "${tier3_failure}/FAILED" ]]
+[[ -f "${tier3_failure}/first-failure/h2spec.log" ]]
+grep -q '^status=CONFORMANCE_FAIL$' "${tier3_failure}/first-failure/metadata.txt"
+grep -q 'MOCK_H2SPEC_FIRST_FAILURE_SENTINEL' "${tier3_failure}/first-failure/h2spec.log"
+
+TIER3_MISSING_DIR="${SELFTEST_ROOT}/tier3-missing"
+set +e
+IGNITE_TEST_H2SPEC_BIN="${SELFTEST_ROOT}/missing-h2spec" \
+IGNITE_H2SPEC_SKIP_GUARD=1 \
+IGNITE_H2SPEC_SKIP_SERVER=1 \
+  "${RUNNER}" --tier 3 --output-dir "${TIER3_MISSING_DIR}"
+tier3_missing_exit="$?"
+set -e
+
+[[ "${tier3_missing_exit}" -eq 1 ]]
+tier3_missing="${TIER3_MISSING_DIR}/attempts/tier3-h2spec-1/h2spec"
+[[ -f "${tier3_missing}/TOOL_MISSING" ]]
+grep -q '^status=TOOL_MISSING$' "${tier3_missing}/metadata.txt"
+grep -q '^exit_code=127$' "${tier3_missing}/first-failure/metadata.txt"
 
 JSON_BODY='{"framework":"ignite","version":"0.8.17","ok":true}'
 [[ "$(printf '%s' "${JSON_BODY}" | wc -c | tr -d ' ')" -eq 51 ]]

@@ -96,7 +96,7 @@ legacy `key_decode` diagnostic 仍然有用，但它现在只回答“旧 decode
 2. 再单独拉起 `h2wire` sample 服务
 3. 用 `h2spec` 对目标地址跑一组可配置的 smoke case
 
-当前默认只跑：
+当前兼容 smoke 默认只跑：
 
 ```text
 generic
@@ -106,6 +106,17 @@ generic
 
 - 把将来的 conformance 工位先接到样例上
 - 让后续稳定 TLS/provider 路线出现后，可以直接补跑 `h2spec`
+
+IG0900 的版本化 Tier 3 入口会显式选择无 section selector 的完整
+146-case profile，并要求固定 `h2spec v2.6.0`：
+
+```bash
+IGNITE_TEST_H2SPEC_BIN=/path/to/h2spec \
+  ./scripts/ci/run-tiered-tests.sh --tier 3
+```
+
+Tier 3 会为每次运行创建独立的 server/h2spec/JUnit/版本/命令证据目录；
+缺工具或版本不匹配都会失败，不会降级回 `generic`。
 
 如果你现在只是想检查 staged 命令长什么样，而不是立即执行：
 
@@ -126,7 +137,9 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 | `IGNITE_H2_TLS_GUARD_STAGES` | `precheck,cert_decode,mainline_build` | TLS guard 阶段控制；`legacy_key_decode` 仅作显式 diagnostic |
 | `IGNITE_H2_TLS_GUARD_ONLY` | `0` | 仅跑 guard，不启动服务 |
 | `IGNITE_H2SPEC_BIN` | `h2spec` | h2spec 二进制路径 |
+| `IGNITE_H2SPEC_PROFILE` | `generic` | `generic` 或无 selector 的 `complete` |
 | `IGNITE_H2SPEC_SPECS` | `generic` | h2spec 要跑的 case 列表 |
+| `IGNITE_H2SPEC_OUTPUT_DIR` | 独立 `/private/tmp` 目录 | server、raw log 与 JUnit 证据目录，拒绝复用 |
 | `IGNITE_H2SPEC_SKIP_GUARD` | `0` | 跳过 guard 直接起服务 |
 | `IGNITE_H2SPEC_HOST` | `127.0.0.1` | h2spec 目标地址 |
 | `IGNITE_H2SPEC_PORT` | `18444` | h2spec 目标端口 |

@@ -16,6 +16,10 @@ Ignite 的 `IG0900` 测试入口从两个最小层开始建立：先证明工程
 # Tier 2：版本化清单中的真实 socket/wire suites
 ./scripts/ci/run-tiered-tests.sh --tier 2
 
+# Tier 3：固定 h2spec v2.6.0 的完整 146-case profile
+IGNITE_TEST_H2SPEC_BIN=/path/to/h2spec \
+  ./scripts/ci/run-tiered-tests.sh --tier 3
+
 # 顺序运行 Tier 0 和 Tier 1（默认行为）
 ./scripts/ci/run-tiered-tests.sh --tier all
 ```
@@ -53,12 +57,18 @@ Ignite 的 `IG0900` 测试入口从两个最小层开始建立：先证明工程
   accepted TLS response 和 proxy transport 六个真实 loopback/live-transport
   suite；同一次 attempt 复用一个独占 target，但每个 suite 单独保留命令、
   原始日志、元数据与状态；
-- 尚未纳入本入口：H2spec、浏览器、跨平台、故障注入、长稳与内存、基准等价性。
+- Tier 3：要求 `h2spec v2.6.0`，对当前 TLS/ALPN h2wire sample 运行
+  无 section selector 的完整 profile（146 case）；保留精确工具版本、命令、
+  server log、h2spec raw log、JUnit、状态以及 sticky first failure；缺工具或
+  版本不匹配是显式失败；
+- 尚未纳入本入口：浏览器、跨平台、故障注入、长稳与内存、基准等价性。
 
 Tier 2 是有意收敛的真实 wire 验收清单，不等于所有含 socket 的测试，
-也不等于完整协议一致性或生产就绪。后续层必须各自建立真实消费者和
-结果合同，不能因为 Tier 0/1/2 通过就被宣称已覆盖。为保持 HQ-0924
-入口兼容，`--tier all` 仍只表示 Tier 0 加 Tier 1；Tier 2 必须显式选择。
+也不等于完整协议一致性或生产就绪。Tier 3 是一个固定工具/profile 的
+协议一致性观测面，不是浏览器、平台或生产证书。后续层必须各自建立
+真实消费者和结果合同，不能因为较低层通过就被宣称已覆盖。为保持
+HQ-0924 入口兼容，`--tier all` 仍只表示 Tier 0 加 Tier 1；Tier 2/3
+必须显式选择。
 
 ## 入口自测
 
@@ -66,6 +76,7 @@ Tier 2 是有意收敛的真实 wire 验收清单，不等于所有含 socket �
 ./scripts/ci/test-tiered-runner.sh
 ```
 
-自测使用仓内 mock 命令注入固定退出码，验证阶段和 Tier 2 suite 的首次
-失败不会丢失，并验证成功路径的每个阶段/尝试都有独占 target、每个
-manifest row 都有证据。它只验证测试入口本身，不替代真实 `cjpm` 测试。
+自测使用仓内 mock 命令注入固定退出码，验证阶段、Tier 2 suite 和
+Tier 3 h2spec 的首次失败不会丢失，也验证 Tier 3 complete profile 不会
+泄漏 `generic` selector，缺工具不会误报通过。它只验证测试入口本身，
+不替代真实 `cjpm` 或 h2spec 测试。

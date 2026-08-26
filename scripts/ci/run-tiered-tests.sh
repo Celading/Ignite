@@ -8,14 +8,17 @@ CONTINUE_AFTER_FAILURE="${IGNITE_TEST_CONTINUE_AFTER_FAILURE:-0}"
 CJPM_BIN="${IGNITE_TEST_CJPM_BIN:-cjpm}"
 RUN_DIR="${IGNITE_TEST_OUTPUT_DIR:-}"
 TIER2_RUNNER="${ROOT}/scripts/ci/run-tier2-socket-wire.sh"
+TIER3_RUNNER="${ROOT}/scripts/ci/run-tier3-h2spec.sh"
+H2SPEC_BIN="${IGNITE_TEST_H2SPEC_BIN:-}"
 
 usage() {
   cat <<'EOF'
 Usage: scripts/ci/run-tiered-tests.sh [options]
 
 Options:
-  --tier <0|1|2|all>        0: build + test compile; 1: serial src/tests;
+  --tier <0|1|2|3|all>      0: build + test compile; 1: serial src/tests;
                             2: manifest-driven real socket/wire suites;
+                            3: fixed-version complete h2spec profile;
                             all: accepted Tier 0 + Tier 1 baseline
   --attempts <N>            Clean-target attempts per stage (default: 1)
   --continue-after-failure  Continue collecting attempts/stages after a failure
@@ -61,8 +64,8 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "${TIER}" in
-  0|1|2|all) ;;
-  *) echo "[tiered-tests] tier must be 0, 1, 2, or all" >&2; exit 2 ;;
+  0|1|2|3|all) ;;
+  *) echo "[tiered-tests] tier must be 0, 1, 2, 3, or all" >&2; exit 2 ;;
 esac
 
 if [[ ! "${ATTEMPTS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -179,6 +182,12 @@ run_stage_attempt() {
     tier2-socket-wire)
       command=("${TIER2_RUNNER}" --target-dir "${target_dir}" --output-dir "${attempt_dir}/socket-wire")
       ;;
+    tier3-h2spec)
+      command=("${TIER3_RUNNER}" --target-dir "${target_dir}" --output-dir "${attempt_dir}/h2spec" --profile complete)
+      if [[ -n "${H2SPEC_BIN}" ]]; then
+        command+=(--h2spec-bin "${H2SPEC_BIN}")
+      fi
+      ;;
     *)
       echo "[tiered-tests] internal error: unknown stage ${stage}" >&2
       return 2
@@ -226,6 +235,7 @@ case "${TIER}" in
   0) STAGES=(tier0-build tier0-test-compile) ;;
   1) STAGES=(tier1-tests) ;;
   2) STAGES=(tier2-socket-wire) ;;
+  3) STAGES=(tier3-h2spec) ;;
   all) STAGES=(tier0-build tier0-test-compile tier1-tests) ;;
 esac
 
