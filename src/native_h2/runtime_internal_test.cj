@@ -1965,6 +1965,94 @@ public class NativeH2RuntimeInternalTestSuite {
     }
 
     @TestCase
+    public func testOrderedInitialWindowSettingsBoundNewStreamData(): Unit {
+        let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+        listener.bind()
+        let port = (listener.localAddress as IPSocketAddress)?.port ??
+            throw Exception("native H2 ordered settings test could not reserve loopback port")
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.get("/ordered-window", { ctx =>
+            let _ = ctx.sendString("four")
+        })
+        let serverFuture = spawn {
+            let accepted = listener.accept()
+            accepted.readTimeout = Some(Duration.second * 3)
+            accepted.writeTimeout = Some(Duration.second * 3)
+            try {
+                serveNativeH2AppConnection(
+                    accepted,
+                    app,
+                    remoteAddress: "127.0.0.1",
+                    maxCompletedStreams: 1
+                )
+            } finally {
+                try { accepted.close() } catch (_: Exception) {}
+            }
+        }
+
+        let client = TcpSocket("127.0.0.1", port)
+        try {
+            client.connect(timeout: Some(Duration.second * 2))
+            client.readTimeout = Some(Duration.second * 3)
+            client.writeTimeout = Some(Duration.second * 3)
+            client.write(NATIVE_H2_PREFACE)
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(UInt8(0x4), UInt8(0), 0, Array<UInt8>())
+            )
+
+            let serverSettings = nativeH2ReadFrame(client)
+            let initialSettingsAck = nativeH2ReadFrame(client)
+            @Assert(serverSettings.frameType, UInt8(0x4))
+            @Assert(initialSettingsAck.frameType, UInt8(0x4))
+            @Assert(initialSettingsAck.flags, UInt8(0x1))
+
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(
+                    UInt8(0x4), UInt8(0), 0,
+                    [
+                        UInt8(0), UInt8(4), UInt8(0), UInt8(0), UInt8(0), UInt8(100),
+                        UInt8(0), UInt8(4), UInt8(0), UInt8(0), UInt8(0), UInt8(1)
+                    ]
+                )
+            )
+            let orderedSettingsAck = nativeH2ReadFrame(client)
+            @Assert(orderedSettingsAck.frameType, UInt8(0x4))
+            @Assert(orderedSettingsAck.flags, UInt8(0x1))
+
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(
+                    UInt8(0x1), UInt8(0x5), 1,
+                    nativeH2TestRequestHeadersForMethod("/ordered-window", "GET")
+                )
+            )
+
+            let responseHeaders = nativeH2ReadFrame(client)
+            let firstData = nativeH2ReadFrame(client)
+            @Assert(responseHeaders.frameType, UInt8(0x1))
+            @Assert(responseHeaders.streamId, 1)
+            @Assert(firstData.frameType, UInt8(0x0))
+            @Assert(firstData.flags, UInt8(0))
+            @Assert(firstData.streamId, 1)
+            @Assert(firstData.payload.size, 1)
+            @Assert(String.fromUtf8(firstData.payload), "f")
+
+            nativeH2WriteFrame(client, nativeH2TestWindowUpdate(1, 3))
+            let finalData = nativeH2ReadFrame(client)
+            @Assert(finalData.frameType, UInt8(0x0))
+            @Assert(finalData.flags, UInt8(0x1))
+            @Assert(finalData.streamId, 1)
+            @Assert(String.fromUtf8(finalData.payload), "our")
+            let _ = serverFuture.get(Duration.second * 3)
+        } finally {
+            try { client.close() } catch (_: Exception) {}
+            try { listener.close() } catch (_: Exception) {}
+        }
+    }
+
+    @TestCase
     public func testResetDropsOneStreamAndKeepsConnectionUsable(): Unit {
         let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
         listener.bind()

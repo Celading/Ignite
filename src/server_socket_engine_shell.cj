@@ -267,14 +267,33 @@ func serveSocketServerEngineShellTlsTurns(
         !control.shutdownRequested()
     ) {
         try {
-            serveSocketServerEngineShellTlsTurn(
-                listener,
-                option,
-                app,
-                tlsAcceptedSessionReadyHook,
-                nativeTlsH2RuntimeHook
-            )
-            acceptedConnectionCount += 1
+            if (acceptedConnectionLimit > 0) {
+                serveSocketServerEngineShellTlsTurn(
+                    listener,
+                    option,
+                    app,
+                    tlsAcceptedSessionReadyHook,
+                    nativeTlsH2RuntimeHook
+                )
+                acceptedConnectionCount += 1
+            } else {
+                let accepted = listener.accept()
+                acceptedConnectionCount += 1
+                control.connectionAccepted()
+                spawn {
+                    try {
+                        serveSocketServerEngineShellAcceptedTlsTurn(
+                            accepted,
+                            option,
+                            app,
+                            tlsAcceptedSessionReadyHook,
+                            nativeTlsH2RuntimeHook
+                        )
+                    } finally {
+                        control.connectionClosed()
+                    }
+                }
+            }
         } catch (e: Exception) {
             if (control.shutdownRequested()) {
                 break
@@ -292,6 +311,22 @@ func serveSocketServerEngineShellTlsTurn(
     nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
 ): Unit {
     let accepted = listener.accept()
+    serveSocketServerEngineShellAcceptedTlsTurn(
+        accepted,
+        option,
+        app,
+        tlsAcceptedSessionReadyHook,
+        nativeTlsH2RuntimeHook
+    )
+}
+
+func serveSocketServerEngineShellAcceptedTlsTurn(
+    accepted: TcpSocket,
+    option: ServerEngineListenOption,
+    app: App,
+    tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook,
+    nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
+): Unit {
     try {
         serveSocketServerEngineShellStableTlsH2SocketTurns(
             accepted,
