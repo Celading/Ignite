@@ -41,6 +41,30 @@ curl --http2-prior-knowledge http://127.0.0.1:3000/
 ./manual/benchmark/run_native_h2_smoke.sh
 ```
 
+## 显式 Native TLS H2 Server 与停机边界
+
+实验性 JinguiSSL TLS1.3 + `h2` ALPN Server 入口仍需显式安装：
+
+```cangjie
+import ignite.*
+import ignite.native_h2.useExperimentalNativeTlsH2SocketServerEngine
+
+let app = App(config: Config(
+    tlsCertFile: "server-cert.pem",
+    tlsKeyFile: "server-key.pem",
+    enableTlsPrecheck: true
+))
+useExperimentalNativeTlsH2SocketServerEngine(app)
+app.get("/", { ctx => _ = ctx.sendString("hello over native TLS H2") })
+app.listen("127.0.0.1", 3443)
+```
+
+该入口的 `app.shutdown()` 按固定顺序停机：先停止新 accept，再向已经建立的 H2
+连接发送 NO_ERROR GOAWAY，等待已接收 stream 最多 5 秒，最后强制关闭仍未结算的
+accepted socket。GOAWAY 不会替代部署层摘流，也不会让超时或阻塞的业务 handler
+无限等待；普通 Native H1 和自定义 `SocketServerEngineShell` hook 不自动获得这条
+H2 drain 合同。
+
 ## Native H2 RestClient
 
 明文 prior knowledge：

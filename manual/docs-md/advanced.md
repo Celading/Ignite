@@ -271,5 +271,16 @@ app.onShutdown({
 Native socket engine 的 `shutdown()` 会先停止新连接，再关闭当前登记的
 accepted socket；监听任务会用有界窗口等待已派发 connection turn 结算。因此，
 调用方如果需要确认监听侧已经退出，应同时等待自己的 `app.listen(...)` 任务返回。
-这条合同是连接所有权与停机收敛，不是 HTTP/2 GOAWAY/request drain 承诺；需要让
-在途请求自然完成时，仍应由部署层先摘流并预留业务 drain 窗口。
+普通 Native H1 与自定义 hook 路径的这条合同是连接所有权与强制停机收敛，不是
+HTTP/2 GOAWAY/request drain 承诺。
+
+低层引擎接入方可以通过 `SocketServerEngineShell` 的
+`acceptedConnectionShutdownDrainHook` 在停止 accept 与强制关闭 accepted socket
+之间插入协议级 drain。该 hook 必须自行保持等待有界；即使 hook 抛出异常，引擎也会
+在 `finally` 中继续强制关闭残留 socket。只传普通 TLS/H2 runtime hook 不会隐式启用
+drain。
+
+显式 `useExperimentalNativeTlsH2SocketServerEngine(app)` 路径会在关闭新 accept 后，
+先发送 NO_ERROR GOAWAY，并给已经接收的 H2 stream 最多 5 秒完成窗口；超时后仍会
+回到 accepted socket 强制结算。它不替部署层完成摘流，也不保证业务 handler 能在
+窗口内结束；需要完整业务 drain 时，仍应先从负载均衡移除实例再调用 `shutdown()`。

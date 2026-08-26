@@ -153,6 +153,9 @@ public type ServerJinguiAcceptedTransportAttachedSessionReadyHook =
     (ContractHttpServerAcceptedTransportSession) -> Unit
 public type ServerNativeTlsH2RuntimeHook =
     (TcpSocket, ContractTls13IncrementalServerReadyRuntime, App, String) -> Unit
+/// Runs after the listener stops accepting and before residual accepted sockets
+/// are forcibly closed. Implementations must keep their own wait bounded.
+public type ServerAcceptedConnectionShutdownDrainHook = () -> Unit
 public type ServerJinguiAcceptedTransportAttachedSessionEncodedRequestRecordsBuilder =
     (ContractHttpServerAcceptedTransportSession) -> Array<Array<Byte>>
 public type ServerJinguiAcceptedTransportAttachedSessionEncodedRequestWireFragmentsBuilder =

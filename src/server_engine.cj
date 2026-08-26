@@ -3473,16 +3473,22 @@ public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouc
     let _selectionLabel: String
     let _tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook
     let _nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
+    let _acceptedConnectionShutdownDrainHook:
+        ?ServerAcceptedConnectionShutdownDrainHook
 
     public init(
         selectionLabel!: String = "manual-opt-in",
         tlsAcceptedSessionReadyHook!:
             ?ServerJinguiAcceptedTransportAttachedSessionReadyHook = None,
-        nativeTlsH2RuntimeHook!: ?ServerNativeTlsH2RuntimeHook = None
+        nativeTlsH2RuntimeHook!: ?ServerNativeTlsH2RuntimeHook = None,
+        acceptedConnectionShutdownDrainHook!:
+            ?ServerAcceptedConnectionShutdownDrainHook = None
     ) {
         _selectionLabel = selectionLabel
         _tlsAcceptedSessionReadyHook = tlsAcceptedSessionReadyHook
         _nativeTlsH2RuntimeHook = nativeTlsH2RuntimeHook
+        _acceptedConnectionShutdownDrainHook =
+            acceptedConnectionShutdownDrainHook
     }
 
     public func productionCandidateGate(
@@ -3634,7 +3640,17 @@ public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouc
     }
 
     public override func shutdown(): Unit {
-        _runtimeControl.requestShutdown()
+        _runtimeControl.requestStopAccepting(
+            deferAcceptedConnectionShutdown:
+                _acceptedConnectionShutdownDrainHook.isSome()
+        )
+        try {
+            if (let Some(drain) <- _acceptedConnectionShutdownDrainHook) {
+                drain()
+            }
+        } finally {
+            _runtimeControl.requestAcceptedConnectionShutdown()
+        }
     }
 }
 

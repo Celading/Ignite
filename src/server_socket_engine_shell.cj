@@ -96,12 +96,14 @@ public class SocketServerEngineShellRuntimeControl {
     var _listener: ?TcpServerSocket = None
     var _acceptedConnections = HashMap<Int64, TcpSocket>()
     var _nextAcceptedConnectionId: Int64 = 1
+    var _acceptedConnectionShutdownDeferred: Bool = false
 
     public init() {}
 
     public func attachListener(listener: TcpServerSocket): Unit {
         synchronized(_mtx) {
             _shutdownRequested = false
+            _acceptedConnectionShutdownDeferred = false
             _listener = Some(listener)
         }
     }
@@ -113,9 +115,18 @@ public class SocketServerEngineShellRuntimeControl {
     }
 
     public func requestShutdown(): Unit {
+        requestStopAccepting()
+        requestAcceptedConnectionShutdown()
+    }
+
+    func requestStopAccepting(
+        deferAcceptedConnectionShutdown!: Bool = false
+    ): Unit {
         var listenerToClose: ?TcpServerSocket = None
         synchronized(_mtx) {
             _shutdownRequested = true
+            _acceptedConnectionShutdownDeferred =
+                deferAcceptedConnectionShutdown
             listenerToClose = _listener
         }
         if (let Some(listener) <- listenerToClose) {
@@ -123,7 +134,19 @@ public class SocketServerEngineShellRuntimeControl {
                 listener.close()
             }
         }
+    }
+
+    func requestAcceptedConnectionShutdown(): Unit {
+        synchronized(_mtx) {
+            _acceptedConnectionShutdownDeferred = false
+        }
         closeAcceptedConnections()
+    }
+
+    func acceptedConnectionShutdownDeferred(): Bool {
+        synchronized(_mtx) {
+            _acceptedConnectionShutdownDeferred
+        }
     }
 
     public func shutdownRequested(): Bool {
@@ -270,7 +293,11 @@ func runSocketServerEngineShellListen(
         if (!listener.isClosed()) {
             listener.close()
         }
-        if (control.shutdownRequested() || acceptedConnectionLimit <= 0) {
+        if (control.shutdownRequested()) {
+            if (!control.acceptedConnectionShutdownDeferred()) {
+                control.closeAcceptedConnections()
+            }
+        } else if (acceptedConnectionLimit <= 0) {
             control.closeAcceptedConnections()
         }
         let _ = control.awaitAcceptedConnectionsSettled()
@@ -318,7 +345,11 @@ func runSocketServerEngineShellTlsListen(
         if (!listener.isClosed()) {
             listener.close()
         }
-        if (control.shutdownRequested() || acceptedConnectionLimit <= 0) {
+        if (control.shutdownRequested()) {
+            if (!control.acceptedConnectionShutdownDeferred()) {
+                control.closeAcceptedConnections()
+            }
+        } else if (acceptedConnectionLimit <= 0) {
             control.closeAcceptedConnections()
         }
         let _ = control.awaitAcceptedConnectionsSettled()

@@ -4,11 +4,13 @@ import ignite.{App, Config, SocketServerEngineShell}
 import ignite.native_h2.{
     NativeH2ClientConnection,
     NativeH2ClientRequest,
-    nativeTlsH2RuntimeHook
+    nativeTlsH2RuntimeHook,
+    useExperimentalNativeTlsH2SocketServerEngine
 }
 import ignite.native_tls.openNativeTls13ClientTransport
 import std.collection.ArrayList
 import std.net.{IPSocketAddress, TcpServerSocket, TcpSocket}
+import std.sync.AtomicBool
 import ignite.native_tls.{NativeTls13ClientConfig, NativeTls13ClientTransport}
 import ignite.transport.{NativeByteTransport, TcpSocketByteTransport}
 import jinguissl.live.*
@@ -103,6 +105,123 @@ public class NativeTlsH2WireInternalTestSuite {
             handshake.transport.close()
             app.shutdown()
             let _ = serverFuture.get(Duration.second * 3)
+        }
+    }
+
+    @TestCase
+    public func testExperimentalNativeTlsH2ShutdownSendsGoAwayAndDrainsAcceptedStream(): Unit {
+        let handlerStarted = AtomicBool(false)
+        let app = App(config: Config(
+            enableNetworkChangeNotice: false,
+            tlsCertFile: "testdata/native_tls/policy_leaf.pem",
+            tlsKeyFile: "testdata/native_tls/policy_leaf_key_pkcs8.pem",
+            enableTlsPrecheck: true
+        ))
+        app.get("/tls-h2-shutdown-drain", { ctx =>
+            handlerStarted.store(true)
+            sleep(Duration.millisecond * 250)
+            let _ = ctx.sendString("tls-h2-shutdown-drained")
+        })
+        useExperimentalNativeTlsH2SocketServerEngine(app)
+        let port = reserveNativeTlsH2ServerMainLoopbackPort()
+        let serverFuture = spawn {
+            app.listen("127.0.0.1", port)
+        }
+        sleep(Duration.millisecond * 120)
+
+        let socket = TcpSocket("127.0.0.1", port)
+        socket.connect(timeout: Some(Duration.second * 3))
+        socket.readTimeout = Some(Duration.second * 3)
+        socket.writeTimeout = Some(Duration.second * 3)
+        let handshake = openNativeTls13ClientTransport(
+            TcpSocketByteTransport(socket),
+            NativeTls13ClientConfig(
+                nativeTlsTestText("policy_root.pem"),
+                NATIVE_TLS_H2_TEST_HOST,
+                intermediatesPemBundle: nativeTlsTestText("policy_intermediate.pem"),
+                alpnProtocols: ["h2"],
+                requireTargetHostnameMatch: false
+            )
+        )
+        var shutdownFuture: ?Future<Unit> = None
+        try {
+            @Assert(handshake.negotiatedAlpn, "h2")
+            let tls = handshake.transport
+            tls.write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toArray())
+            nativeTlsH2WriteFrame(
+                tls,
+                NativeTlsH2TestFrame(UInt8(0x4), UInt8(0), 0, Array<UInt8>())
+            )
+            let serverSettings = nativeTlsH2ReadFrame(tls)
+            let settingsAck = nativeTlsH2ReadFrame(tls)
+            @Assert(serverSettings.frameType, UInt8(0x4))
+            @Assert(settingsAck.frameType, UInt8(0x4))
+            @Assert(settingsAck.flags, UInt8(0x1))
+            nativeTlsH2WriteFrame(
+                tls,
+                NativeTlsH2TestFrame(
+                    UInt8(0x1), UInt8(0x5), 1,
+                    nativeTlsH2RequestHeadBlock("/tls-h2-shutdown-drain")
+                )
+            )
+
+            var attempts: Int64 = 0
+            while (!handlerStarted.load() && attempts < 200) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(handlerStarted.load(), true)
+            let stopping = spawn { app.shutdown() }
+            shutdownFuture = Some(stopping)
+
+            sleep(Duration.millisecond * 20)
+            let lateSocket = TcpSocket("127.0.0.1", port)
+            var lateAcceptRejected = false
+            try {
+                lateSocket.connect(timeout: Some(Duration.millisecond * 100))
+            } catch (_: Exception) {
+                lateAcceptRejected = true
+            } finally {
+                try { lateSocket.close() } catch (_: Exception) {}
+            }
+            @Assert(lateAcceptRejected, true)
+
+            let goAway = nativeTlsH2ReadFrame(tls)
+            @Assert(goAway.frameType, UInt8(0x7))
+            @Assert(goAway.streamId, 0)
+            @Assert(goAway.payload.size, 8)
+            @Assert(goAway.payload[3], UInt8(1))
+            @Assert(goAway.payload[7], UInt8(0))
+
+            var body = ArrayList<UInt8>()
+            var responseEnded = false
+            while (!responseEnded) {
+                let frame = nativeTlsH2ReadFrame(tls)
+                if (frame.frameType == UInt8(0x0) && frame.streamId == 1) {
+                    for (value in frame.payload) {
+                        body.add(value)
+                    }
+                    responseEnded = (frame.flags & UInt8(0x1)) != UInt8(0)
+                }
+            }
+            @Assert(String.fromUtf8(body.toArray()), "tls-h2-shutdown-drained")
+            let _ = stopping.get(Duration.second * 3)
+            let _ = serverFuture.get(Duration.second * 3)
+        } finally {
+            handshake.transport.close()
+            app.shutdown()
+            if (let Some(stopping) <- shutdownFuture) {
+                try {
+                    let _ = stopping.get(Duration.second * 1)
+                } catch (_: Exception) {
+                    stopping.cancel()
+                }
+            }
+            try {
+                let _ = serverFuture.get(Duration.second * 1)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
         }
     }
 
@@ -1020,6 +1139,25 @@ func nativeTlsH2SettingsPayload(initialStreamWindow: Int64): Array<UInt8> {
         UInt8((initialStreamWindow >> 8) & 0xff),
         UInt8(initialStreamWindow & 0xff)
     ]
+}
+
+func nativeTlsH2RequestHeadBlock(path: String): Array<UInt8> {
+    let out = ArrayList<UInt8>()
+    out.add(UInt8(0x82))
+    out.add(UInt8(0x87))
+    out.add(UInt8(0x01))
+    let authority = NATIVE_TLS_H2_TEST_HOST.toArray()
+    out.add(UInt8(authority.size))
+    for (value in authority) {
+        out.add(value)
+    }
+    out.add(UInt8(0x04))
+    let pathBytes = path.toArray()
+    out.add(UInt8(pathBytes.size))
+    for (value in pathBytes) {
+        out.add(value)
+    }
+    out.toArray()
 }
 
 func nativeTlsH2WindowUpdateFrame(
