@@ -299,6 +299,11 @@ func serveSocketServerEngineShellTlsTurn(
             tlsAcceptedSessionReadyHook,
             nativeTlsH2RuntimeHook
         )
+    } catch (e: Exception) {
+        // The listener owns accept failures; this accepted turn owns only
+        // typed peer socket lifecycle ends. Protocol and programming failures
+        // still escape through the shared classifier.
+        containSocketServerEngineShellExpectedConnectionEnd(e)
     } finally {
         if (!accepted.isClosed()) {
             accepted.close()

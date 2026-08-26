@@ -5,7 +5,7 @@ import std.collection.ArrayList
 import std.env.{removeVariable, setVariable}
 import std.fs.exists
 import std.io.InputStream
-import std.net.{IPSocketAddress, TcpServerSocket, TcpSocket}
+import std.net.{IPSocketAddress, SocketException, TcpServerSocket, TcpSocket}
 import std.sync.AtomicInt64
 import stdx.net.http.{HttpContext, HttpHeaders, WebSocket}
 import stdx.encoding.json.stream.JsonWriter as StdxJsonWriter
@@ -243,6 +243,135 @@ public class ServerEngineAbstractionTestSuite {
                 @Assert(routeProbe.invoked, true)
                 @Assert(contains(decoded, "native-tls-live-ingress-ok"), true)
             case None => @Fail("expected native shell TLS session hook")
+        }
+    }
+
+    @TestCase
+    public func testSocketServerEngineShellDirectTlsListenContainsTypedSocketEndAndServesLaterSniH2Connection(): Unit {
+        let acceptLimitEnv = "IGNITE_SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT"
+        setVariable(acceptLimitEnv, "2")
+        try {
+            let recoveredChannelProbe = NativeTlsLiveIngressClientChannelProbe()
+            let attachedSessionCount = AtomicInt64(0)
+            let routeProbe = NativeTlsLiveIngressRouteProbe()
+            let app = App(config: Config(
+                enableNetworkChangeNotice: false,
+                tlsCertFile: resolveEngineFixturePath(ENGINE_TLS_CERT_A),
+                tlsKeyFile: resolveEngineFixturePath(ENGINE_TLS_KEY_A),
+                enableTlsPrecheck: true
+            ))
+            app.get("/native-tls-peer-reset-recovery", { ctx =>
+                routeProbe.invoked = true
+                let _ = ctx.sendString("native-tls-peer-reset-recovery-ok")
+            })
+            app.serverEngine(SocketServerEngineShell(
+                selectionLabel: "manual-opt-in",
+                tlsAcceptedSessionReadyHook: { session =>
+                    let channel = contractTls13CreateClientRecordChannel(
+                        session.keyMaterial,
+                        algorithm: session.recordChannel.algorithm
+                    )
+                    if (attachedSessionCount.fetchAdd(1) == 0) {
+                        throw SocketException("Connection reset by peer")
+                    } else {
+                        recoveredChannelProbe.channel = Some(channel)
+                    }
+                }
+            ))
+            let port = reserveServerEngineAbstractionLoopbackPort()
+            let clientHello = contractTls13BuildHttpClientHelloX25519(
+                "www.example.com",
+                alpnProtocols: ["h2", "http/1.1"],
+                clientPrivateKey: Some(engineIncrementalBytes(32, start: 3776))
+            )
+            let clientHelloWire = buildServerEngineAbstractionTestTlsRecordWire(
+                clientHello.encodedClientHello
+            )
+
+            let serverFuture = spawn {
+                app.listen("127.0.0.1", port)
+            }
+            waitForShellReady(app, port)
+
+            let endedSocket = TcpSocket(IPSocketAddress.parse("127.0.0.1:${port}"))
+            endedSocket.connect()
+            writeAcceptedTransportSocketWireFragments(
+                endedSocket,
+                [clientHelloWire],
+                writePauseMillis: 0
+            )
+            let _ = completeAcceptedTransportTls13ClientHandshake(
+                endedSocket,
+                clientHello,
+                5
+            )
+            endedSocket.close()
+
+            let responseWire =
+                runAcceptedTransportTlsHandshakeRequestResponseFirstRecordSocketSinkClient(
+                    "127.0.0.1",
+                    port,
+                    [clientHelloWire],
+                    "native shell TLS peer-reset recovery request",
+                    { =>
+                        match (recoveredChannelProbe.channel) {
+                            case Some(channel) =>
+                                let headerBlockFragment =
+                                    concatServerEngineAbstractionTestByteArrays([
+                                        serverEngineAbstractionTestByteArray([UInt8(0x82)]),
+                                        serverEngineAbstractionTestByteArray([UInt8(0x44), UInt8(0x1F)]),
+                                        serverEngineAbstractionTestByteArray(
+                                            "/native-tls-peer-reset-recovery".toArray()
+                                        )
+                                    ])
+                                Some(
+                                    channel.sealFragments(
+                                        ContractTlsRecordContentType.ApplicationData,
+                                        concatServerEngineAbstractionTestByteArrays([
+                                            buildServerEngineAbstractionTestH2FrameWire(
+                                                buildServerEngineAbstractionTestH2HeadersPayload(
+                                                    headerBlockFragment
+                                                ),
+                                                frameType: UInt8(0x1),
+                                                flags: UInt8(0x4),
+                                                streamId: 63
+                                            ),
+                                            buildServerEngineAbstractionTestH2FrameWire(
+                                                serverEngineAbstractionTestByteArray(
+                                                    "recovered-body".toArray()
+                                                ),
+                                                frameType: UInt8(0x0),
+                                                flags: UInt8(0x1),
+                                                streamId: 63
+                                            )
+                                        ]),
+                                        maxFragmentLen: 7
+                                    )
+                                )
+                            case None => None
+                        }
+                    },
+                    serverHandshakeRecordCount: 5,
+                    wireClientHello: Some(clientHello)
+                )
+            let _ = serverFuture.get(Duration.second * 5)
+
+            match (recoveredChannelProbe.channel) {
+                case Some(channel) =>
+                    let decoded = String.fromUtf8(
+                        channel.openApplicationData(
+                            serverEngineAbstractionTestByteArray(responseWire)
+                        )
+                    )
+                    @Assert(routeProbe.invoked, true)
+                    @Assert(
+                        contains(decoded, "native-tls-peer-reset-recovery-ok"),
+                        true
+                    )
+                case None => @Fail("expected recovered native TLS session hook")
+            }
+        } finally {
+            removeVariable(acceptLimitEnv)
         }
     }
 
