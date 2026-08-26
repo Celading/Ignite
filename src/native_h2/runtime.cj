@@ -629,7 +629,7 @@ func nativeH2ServeTransportConnection(
     }
     let preface = nativeH2ReadExactly(socket, NATIVE_H2_PREFACE.size)
     if (!nativeH2BytesEqual(preface, NATIVE_H2_PREFACE)) {
-        throw Exception("native H2 client preface is invalid")
+        nativeH2ProtocolFailure("native H2 client preface is invalid")
     }
 
     let clientSettings = nativeH2ReadFrame(socket)

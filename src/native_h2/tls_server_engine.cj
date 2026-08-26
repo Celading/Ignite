@@ -8,11 +8,24 @@ public func nativeTlsH2RuntimeHook(): ServerNativeTlsH2RuntimeHook {
         if (ready.selectedAlpn.toAsciiLower() != "h2") {
             throw Exception("native TLS H2 runtime requires negotiated ALPN h2")
         }
-        serveNativeH2AppTransportConnection(
-            NativeH2JinguiServerTransport(socket, ready),
-            app,
-            remoteAddress: remoteAddress
-        )
+        containNativeTlsH2ConnectionProtocolFailure({ =>
+            serveNativeH2AppTransportConnection(
+                NativeH2JinguiServerTransport(socket, ready),
+                app,
+                remoteAddress: remoteAddress
+            )
+        })
+    }
+}
+
+/// Ends an accepted H2 connection on a typed peer protocol failure without
+/// allowing that connection-owned failure to terminate the shared listener.
+func containNativeTlsH2ConnectionProtocolFailure(turn: () -> Unit): Unit {
+    try {
+        turn()
+    } catch (_: NativeH2ProtocolException) {
+        // The runtime emits GOAWAY when framing permits it. An invalid client
+        // preface has no valid H2 connection on which a GOAWAY can be sent.
     }
 }
 

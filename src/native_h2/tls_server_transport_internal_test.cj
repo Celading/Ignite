@@ -14,6 +14,34 @@ import jinguissl.live.{
 @Test
 public class NativeH2TlsServerTransportInternalTestSuite {
     @TestCase
+    public func testConnectionProtocolFailureIsContained(): Unit {
+        var returned = false
+        containNativeTlsH2ConnectionProtocolFailure({ =>
+            throw NativeH2ProtocolException(
+                NATIVE_H2_ERROR_PROTOCOL,
+                "invalid peer preface"
+            )
+        })
+        returned = true
+
+        @Assert(returned, true)
+    }
+
+    @TestCase
+    public func testNonProtocolFailureRemainsLoud(): Unit {
+        var message = ""
+        try {
+            containNativeTlsH2ConnectionProtocolFailure({ =>
+                throw Exception("programming failure")
+            })
+        } catch (e: Exception) {
+            message = e.message
+        }
+
+        @Assert(message, "programming failure")
+    }
+
+    @TestCase
     public func testApplicationDataRecordRemainsReadable(): Unit {
         let channels = nativeH2TlsServerTransportTestChannels()
         let encoded = channels.client.sealApplicationData("preface".toArray())

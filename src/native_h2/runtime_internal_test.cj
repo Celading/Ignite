@@ -2044,6 +2044,36 @@ public class NativeH2RuntimeInternalTestSuite {
     }
 
     @TestCase
+    public func testInvalidClientPrefaceIsTypedProtocolFailure(): Unit {
+        let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+        listener.bind()
+        let port = (listener.localAddress as IPSocketAddress)?.port ??
+            throw Exception("native H2 invalid-preface test could not reserve loopback port")
+        let serverFuture = spawn {
+            let accepted = listener.accept()
+            try {
+                serveNativeH2Connection(accepted, { _ => NativeH2SingleStreamResponse() })
+                ""
+            } catch (e: NativeH2ProtocolException) {
+                e.message
+            } finally {
+                try { accepted.close() } catch (_: Exception) {}
+            }
+        }
+
+        let client = TcpSocket("127.0.0.1", port)
+        try {
+            client.connect(timeout: Some(Duration.second * 2))
+            client.write(Array<UInt8>(NATIVE_H2_PREFACE.size, repeat: UInt8(0)))
+            let message = serverFuture.get(Duration.second * 2)
+            @Assert(message, "native H2 client preface is invalid")
+        } finally {
+            try { client.close() } catch (_: Exception) {}
+            try { listener.close() } catch (_: Exception) {}
+        }
+    }
+
+    @TestCase
     public func testResetSettlesWindowBlockedOutboundResponse(): Unit {
         let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
         listener.bind()
