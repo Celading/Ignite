@@ -256,22 +256,13 @@ func attachProxyRequestBody(
                 recordProxyRequestBodyMode(ctx, "skipped")
                 return None
             }
-            if (shouldProxyBufferUnknownLengthBodyToFile(targetUrl, config)) {
+            if (shouldProxyBufferUnknownLengthBodyToFile(config)) {
                 return attachBufferedProxyRequestBody(reqBuilder, headers, ctx, config)
             }
-            if (proxyTargetScheme(targetUrl) == "http") {
-                recordProxyRequestBodyMode(ctx, "chunked-stream")
-                recordProxyRequestUploadIoDriverProbe(ctx)
-                headers.add("transfer-encoding", "chunked")
-                reqBuilder.body(carrier.requestBodyStream())
-            } else {
-                let buffered = ctx.bodyBytes()
-                recordProxyRequestBodyMode(ctx, "memory-buffered")
-                recordProxyRequestBodyBytes(ctx, buffered.size)
-                recordProxyRequestUploadIoDriverProbe(ctx)
-                headers.add("content-length", buffered.size.toString())
-                reqBuilder.body(buffered)
-            }
+            recordProxyRequestBodyMode(ctx, "chunked-stream")
+            recordProxyRequestUploadIoDriverProbe(ctx)
+            headers.add("transfer-encoding", "chunked")
+            reqBuilder.body(carrier.requestBodyStream())
             None
     }
 }
@@ -408,11 +399,8 @@ func emitProxyObserveHeader(ctx: Ctx, localKey: String, headerName: String): Uni
     let _ = ctx.setHeader(headerName, value)
 }
 
-func shouldProxyBufferUnknownLengthBodyToFile(targetUrl: String, config: ProxyConfig): Bool {
-    if (config.bufferUnknownLengthBodyToFile) {
-        return true
-    }
-    proxyTargetScheme(targetUrl) != "http"
+func shouldProxyBufferUnknownLengthBodyToFile(config: ProxyConfig): Bool {
+    config.bufferUnknownLengthBodyToFile
 }
 
 func buildProxyTempBodyPath(baseDir: String): String {

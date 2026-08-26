@@ -223,18 +223,19 @@ stream 在无法预知最终收益时，仅在 `skipIfNoGain: false` 下启用�
 
 `ProxyConfig` 新增可选的 `tlsConfig: ?TlsClientConfig` 入参，当上游目标为 `https` 时，通过 `ClientBuilder.tlsConfig(tc)` 将 TLS 配置注入出站连接。如果不设置，当前主线仍会保留旧的 missing-TLS boundary；在要求显式 TLS 配置的运行时上，会直接停在 `TLS must be configured` 这一层。设置后可通过 `TlsClientConfig.verifyMode` 控制证书校验策略，并让 proxy 继续越过这道旧边界。
 
-在 `ig0600` 当前实现里，`proxyMiddleware` 已经补上几条更实用的 payload-path 行为：
+当前 `proxyMiddleware` 已经补上几条更实用的 payload-path 行为：
 
 - 透传并保留原始 query string
 - 过滤 `connection`、`transfer-encoding` 这类 hop-by-hop 头，避免把 HTTP/1.1 语义头硬塞进不合适的链路
 - 大请求体转发时，若请求体尚未被上层读成内存、且 framing 可安全确定，会直接把请求 `InputStream` 转发给上游，而不是默认整包缓冲
 - 大文件或未知长度响应回传时，会直接 relay 上游响应体，不再强制先读完整包
 
-当前仍保留一条保守约束：
+未知长度请求体现在采用下面的显式策略：
 
-- 如果上游目标是 `https`，并且当前请求体长度未知，框架会默认先落临时文件、补 `content-length` 后再转发，避免错误地发送 `Transfer-Encoding` 到潜在 HTTP/2 链路
-- 这条 `https unknown-length -> temp-file fallback` 回退现在已由回归测试锁住；即使上游连接最终失败，也不会悄悄退回到错误的分块转发语义
-- 如果你想跑一条更聚焦的 maintainer probe，当前也可以直接执行 `./manual/samples/proxy_transport_acceptance/probe.sh`
+- 默认只挂载一次原始请求 `InputStream`，不先读入内存或临时文件；HTTP/1.1 出站由 `transfer-encoding: chunked` 完成 framing，HTTP/2 客户端会移除 hop-by-hop 的 `transfer-encoding` 并用 DATA 帧承载同一条流
+- 只有显式设置 `bufferUnknownLengthBodyToFile: true` 时，才先落临时文件、补 `content-length` 后重放；`maxBufferedBodyBytes` 只约束这条显式 fallback
+- 当前主机上的 stdx TLS 初始化仍会在真实握手前触发既有的 `TlsContext.createContext` / unsafe-libcrypto abort，所以本次回归证明默认决策、HTTP/1.1 明文 wire relay、显式 fallback 与清理语义，不声称已完成本机 HTTPS/H2 互操作验收
+- 聚焦维护者探针可直接执行 `./manual/samples/proxy_transport_acceptance/probe.sh`
 
 ## 组合建议
 

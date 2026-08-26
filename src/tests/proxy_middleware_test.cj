@@ -665,7 +665,7 @@ public class ProxyMiddlewareTestSuite {
     }
 
     @TestCase
-    public func testProxyMiddlewareUsesTmpdirEnvForBufferedUnknownLengthUploadByDefault(): Unit {
+    public func testProxyMiddlewareUsesTmpdirEnvForExplicitBufferedUnknownLengthUpload(): Unit {
         let upstreamPort = choosePort(1832)
         let proxyPort = choosePort(1833)
         let tempRoot = "/tmp/ignite_proxy_tmpdir_env_${proxyPort}"
@@ -847,7 +847,7 @@ public class ProxyMiddlewareTestSuite {
     }
 
     @TestCase
-    public func testProxyMiddlewareUsesTempFileFallbackForUnknownLengthUploadToHttpsTarget(): Unit {
+    public func testProxyMiddlewareStreamsUnknownLengthUploadForHttpsTargetByDefault(): Unit {
         let upstreamPort = choosePort(1844)
         let proxyPort = choosePort(1845)
         let tempRoot = "/tmp/ignite_proxy_https_unknown_length_${proxyPort}"
@@ -878,15 +878,14 @@ public class ProxyMiddlewareTestSuite {
             )
             @Assert(resp.status, UInt16(502))
             @Assert(contains(resp.bodyText, "Bad Gateway:"), true)
-            @Assert(resp.proxyRequestBodyMode, "temp-file-buffered")
-            @Assert(resp.proxyRequestBodyBytes, payload.size.toString())
+            @Assert(resp.proxyRequestBodyMode, "chunked-stream")
+            @Assert(resp.proxyRequestBodyBytes, "")
             @Assert(resp.proxyRequestBodyLimitBytes, "")
             @Assert(resp.proxyResponseBodyMode, "known-length-stream")
             @Assert(resp.proxyResponseBodyBytes, resp.bodyText.size.toString())
             @Assert(resp.proxyDownstreamBodyMode, "known-length-stream")
             @Assert(resp.proxyDownstreamBodyBytes, resp.bodyText.size.toString())
-            @Assert(exists(tempDir), true)
-            @Assert(Directory.isEmpty(tempDir), true)
+            @Assert(exists(tempDir), false)
         } finally {
             shutdownApp(proxy, proxyFuture)
             _ = removeIfExists(tempRoot, recursive: true)
@@ -909,6 +908,7 @@ public class ProxyMiddlewareTestSuite {
             ProxyConfig(
                 "https://127.0.0.1:${upstreamPort}",
                 unknownLengthBodyTempDir: tempDir,
+                bufferUnknownLengthBodyToFile: true,
                 maxBufferedBodyBytes: payload.size / 2
             )
         ))

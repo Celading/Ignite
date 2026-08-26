@@ -11,7 +11,7 @@ import stdx.net.tls.TlsClientConfig
 @Test
 public class ProxyTransportAcceptanceTestSuite {
     @TestCase
-    public func testHttpsUnknownLengthUploadFallsBackToTempFileBuffering(): Unit {
+    public func testHttpsUnknownLengthUploadExplicitlyFallsBackToTempFileBuffering(): Unit {
         let upstreamPort = chooseProxyAcceptancePort(441)
         let proxyPort = chooseProxyAcceptancePort(445)
         let tempRoot = "/tmp/ignite_proxy_acceptance_https_unknown_length_${proxyPort}"
@@ -25,6 +25,7 @@ public class ProxyTransportAcceptanceTestSuite {
         proxy.use(proxyMiddleware(
             ProxyConfig(
                 "https://127.0.0.1:${upstreamPort}",
+                bufferUnknownLengthBodyToFile: true,
                 unknownLengthBodyTempDir: tempDir
             )
         ))
@@ -74,6 +75,7 @@ public class ProxyTransportAcceptanceTestSuite {
         proxy.use(proxyMiddleware(
             ProxyConfig(
                 "https://127.0.0.1:${upstreamPort}",
+                bufferUnknownLengthBodyToFile: true,
                 unknownLengthBodyTempDir: tempDir,
                 maxBufferedBodyBytes: maxBufferedBodyBytes
             )
@@ -159,15 +161,14 @@ public class ProxyTransportAcceptanceTestSuite {
                     // Expected: a transport-level error (connection refused, timeout, etc.)
                     ()
             }
-            @Assert(resp.proxyRequestBodyMode, "temp-file-buffered")
-            @Assert(resp.proxyRequestBodyBytes, payload.size.toString())
+            @Assert(resp.proxyRequestBodyMode, "chunked-stream")
+            @Assert(resp.proxyRequestBodyBytes, "")
             @Assert(resp.proxyRequestBodyLimitBytes, "")
             @Assert(resp.proxyResponseBodyMode, "known-length-stream")
             @Assert(resp.proxyResponseBodyBytes, resp.bodyText.size.toString())
             @Assert(resp.proxyDownstreamBodyMode, "known-length-stream")
             @Assert(resp.proxyDownstreamBodyBytes, resp.bodyText.size.toString())
-            @Assert(exists(tempDir), true)
-            @Assert(Directory.isEmpty(tempDir), true)
+            @Assert(exists(tempDir), false)
         } finally {
             shutdownProxyAcceptanceApp(proxy, proxyFuture)
             _ = removeIfExists(tempRoot, recursive: true)
@@ -212,15 +213,14 @@ public class ProxyTransportAcceptanceTestSuite {
             @Assert(proxyAcceptanceContains(resp.bodyText, "Bad Gateway:"), true)
             // Old boundary: no TlsClientConfig → stdx HTTP engine rejects https
             @Assert(proxyAcceptanceContains(resp.bodyText, "TLS must be configured"), true)
-            @Assert(resp.proxyRequestBodyMode, "temp-file-buffered")
-            @Assert(resp.proxyRequestBodyBytes, payload.size.toString())
+            @Assert(resp.proxyRequestBodyMode, "chunked-stream")
+            @Assert(resp.proxyRequestBodyBytes, "")
             @Assert(resp.proxyRequestBodyLimitBytes, "")
             @Assert(resp.proxyResponseBodyMode, "known-length-stream")
             @Assert(resp.proxyResponseBodyBytes, resp.bodyText.size.toString())
             @Assert(resp.proxyDownstreamBodyMode, "known-length-stream")
             @Assert(resp.proxyDownstreamBodyBytes, resp.bodyText.size.toString())
-            @Assert(exists(tempDir), true)
-            @Assert(Directory.isEmpty(tempDir), true)
+            @Assert(exists(tempDir), false)
         } finally {
             shutdownProxyAcceptanceApp(proxy, proxyFuture)
             _ = removeIfExists(tempRoot, recursive: true)
