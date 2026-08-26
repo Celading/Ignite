@@ -42,6 +42,38 @@ IGNITE_TEST_CJPM_BIN="${MOCK_CJPM}" \
 [[ "$(tail -n +2 "${SUCCESS_DIR}/summary.tsv" | wc -l | tr -d ' ')" -eq 6 ]]
 grep -q '^first_failure=none$' "${SUCCESS_DIR}/result.txt"
 
+TIER2_FAILURE_DIR="${SELFTEST_ROOT}/tier2-failure"
+set +e
+IGNITE_TEST_CJPM_BIN="${MOCK_CJPM}" \
+IGNITE_TEST_MOCK_FAIL_FILTER="NativeH2RestClientTestSuite" \
+IGNITE_TEST_MOCK_EXIT_CODE="29" \
+  "${RUNNER}" --tier 2 --output-dir "${TIER2_FAILURE_DIR}"
+tier2_failure_exit="$?"
+set -e
+
+[[ "${tier2_failure_exit}" -eq 1 ]]
+[[ -f "${TIER2_FAILURE_DIR}/FAILED" ]]
+[[ "$(tail -n +2 "${TIER2_FAILURE_DIR}/attempts/tier2-socket-wire-1/socket-wire/summary.tsv" | wc -l | tr -d ' ')" -eq 6 ]]
+grep -q '^stage=tier2-socket-wire$' "${TIER2_FAILURE_DIR}/first-failure/metadata.txt"
+grep -q '^suite=NativeH2RestClientTestSuite$' "${TIER2_FAILURE_DIR}/attempts/tier2-socket-wire-1/socket-wire/first-failure/metadata.txt"
+grep -q '^exit_code=29$' "${TIER2_FAILURE_DIR}/attempts/tier2-socket-wire-1/socket-wire/first-failure/metadata.txt"
+grep -q 'MOCK_TIER2_FIRST_FAILURE_SENTINEL filter=NativeH2RestClientTestSuite' \
+  "${TIER2_FAILURE_DIR}/attempts/tier2-socket-wire-1/socket-wire/first-failure/raw.log"
+
+TIER2_SUCCESS_DIR="${SELFTEST_ROOT}/tier2-success"
+IGNITE_TEST_CJPM_BIN="${MOCK_CJPM}" \
+  "${RUNNER}" --tier 2 --attempts 2 --output-dir "${TIER2_SUCCESS_DIR}"
+
+[[ -f "${TIER2_SUCCESS_DIR}/COMPLETE" ]]
+[[ ! -e "${TIER2_SUCCESS_DIR}/first-failure" ]]
+[[ "$(find "${TIER2_SUCCESS_DIR}/targets" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" -eq 2 ]]
+[[ "$(tail -n +2 "${TIER2_SUCCESS_DIR}/summary.tsv" | wc -l | tr -d ' ')" -eq 2 ]]
+for attempt in 1 2; do
+  socket_wire_dir="${TIER2_SUCCESS_DIR}/attempts/tier2-socket-wire-${attempt}/socket-wire"
+  [[ -f "${socket_wire_dir}/COMPLETE" ]]
+  [[ "$(tail -n +2 "${socket_wire_dir}/summary.tsv" | wc -l | tr -d ' ')" -eq 6 ]]
+done
+
 JSON_BODY='{"framework":"ignite","version":"0.8.17","ok":true}'
 [[ "$(printf '%s' "${JSON_BODY}" | wc -c | tr -d ' ')" -eq 51 ]]
 grep -q 'json:51' "${ROOT}/manual/benchmark/run.sh"

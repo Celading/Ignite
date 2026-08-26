@@ -1,0 +1,7 @@
+surface	suite	source
+native-h1-server	ServerSocketH1RuntimeBaselineTestSuite	src/tests/server_socket_h1_runtime_baseline_test.cj
+native-h1-client	NativeH1ClientTestSuite	src/tests/native_h1_client_test.cj
+native-h2-client-session	NativeH2RestClientTestSuite	src/tests/native_h2_rest_client_test.cj
+native-h1-websocket	NativeWebSocketTestSuite	src/tests/native_websocket_test.cj
+accepted-tls-response	NativeTlsResponseCommitTestSuite	src/tests/native_tls_response_commit_test.cj
+proxy-transport	ProxyTransportAcceptanceTestSuite	src/tests/proxy_transport_acceptance_test.cj

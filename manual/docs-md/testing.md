@@ -1,4 +1,4 @@
-# 测试分层与首失败留存
+# 测试分层、真实 Wire 清单与首失败留存
 
 Ignite 的 `IG0900` 测试入口从两个最小层开始建立：先证明工程和测试代码能够独立编译，再运行当前完整的串行测试基线。它不是完整测试体系的终点，也不会把一次后续成功覆盖到先前失败之上。
 
@@ -12,6 +12,9 @@ Ignite 的 `IG0900` 测试入口从两个最小层开始建立：先证明工程
 
 # Tier 1：当前 src/tests 全量串行基线
 ./scripts/ci/run-tiered-tests.sh --tier 1
+
+# Tier 2：版本化清单中的真实 socket/wire suites
+./scripts/ci/run-tiered-tests.sh --tier 2
 
 # 顺序运行 Tier 0 和 Tier 1（默认行为）
 ./scripts/ci/run-tiered-tests.sh --tier all
@@ -45,9 +48,17 @@ Ignite 的 `IG0900` 测试入口从两个最小层开始建立：先证明工程
 
 - Tier 0：`cjpm build` 与 `cjpm test --no-run src/tests`，各自使用独立 target；
 - Tier 1：`cjpm test src/tests --parallel 1`，保留当前完整兼容基线；
-- 尚未纳入本入口：真实 socket/wire 集成、H2spec、浏览器、跨平台、故障注入、长稳与内存、基准等价性。
+- Tier 2：按 `scripts/ci/testing/tier2-socket-wire-suites.tsv` 逐条运行
+  Native H1 server/client、Native H2 client/session、Native H1 WebSocket、
+  accepted TLS response 和 proxy transport 六个真实 loopback/live-transport
+  suite；同一次 attempt 复用一个独占 target，但每个 suite 单独保留命令、
+  原始日志、元数据与状态；
+- 尚未纳入本入口：H2spec、浏览器、跨平台、故障注入、长稳与内存、基准等价性。
 
-这些后续层必须各自建立真实消费者和结果合同，不能因为 Tier 0/1 通过就被宣称已覆盖。
+Tier 2 是有意收敛的真实 wire 验收清单，不等于所有含 socket 的测试，
+也不等于完整协议一致性或生产就绪。后续层必须各自建立真实消费者和
+结果合同，不能因为 Tier 0/1/2 通过就被宣称已覆盖。为保持 HQ-0924
+入口兼容，`--tier all` 仍只表示 Tier 0 加 Tier 1；Tier 2 必须显式选择。
 
 ## 入口自测
 
@@ -55,4 +66,6 @@ Ignite 的 `IG0900` 测试入口从两个最小层开始建立：先证明工程
 ./scripts/ci/test-tiered-runner.sh
 ```
 
-自测使用仓内 mock 命令注入固定退出码，验证首次失败不会丢失，并验证成功路径的每个阶段/尝试都有独占 target。它只验证测试入口本身，不替代真实 `cjpm` 测试。
+自测使用仓内 mock 命令注入固定退出码，验证阶段和 Tier 2 suite 的首次
+失败不会丢失，并验证成功路径的每个阶段/尝试都有独占 target、每个
+manifest row 都有证据。它只验证测试入口本身，不替代真实 `cjpm` 测试。

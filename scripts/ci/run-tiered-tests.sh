@@ -7,13 +7,16 @@ ATTEMPTS="${IGNITE_TEST_ATTEMPTS:-1}"
 CONTINUE_AFTER_FAILURE="${IGNITE_TEST_CONTINUE_AFTER_FAILURE:-0}"
 CJPM_BIN="${IGNITE_TEST_CJPM_BIN:-cjpm}"
 RUN_DIR="${IGNITE_TEST_OUTPUT_DIR:-}"
+TIER2_RUNNER="${ROOT}/scripts/ci/run-tier2-socket-wire.sh"
 
 usage() {
   cat <<'EOF'
 Usage: scripts/ci/run-tiered-tests.sh [options]
 
 Options:
-  --tier <0|1|all>          0: build + test compile; 1: serial src/tests; all: both
+  --tier <0|1|2|all>        0: build + test compile; 1: serial src/tests;
+                            2: manifest-driven real socket/wire suites;
+                            all: accepted Tier 0 + Tier 1 baseline
   --attempts <N>            Clean-target attempts per stage (default: 1)
   --continue-after-failure  Continue collecting attempts/stages after a failure
   --output-dir <path>       New, non-existing result directory
@@ -58,8 +61,8 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "${TIER}" in
-  0|1|all) ;;
-  *) echo "[tiered-tests] tier must be 0, 1, or all" >&2; exit 2 ;;
+  0|1|2|all) ;;
+  *) echo "[tiered-tests] tier must be 0, 1, 2, or all" >&2; exit 2 ;;
 esac
 
 if [[ ! "${ATTEMPTS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -173,6 +176,9 @@ run_stage_attempt() {
     tier1-tests)
       command=("${CJPM_BIN}" test --parallel 1 --no-progress --no-color --timeout-each=120s --target-dir "${target_dir}" src/tests)
       ;;
+    tier2-socket-wire)
+      command=("${TIER2_RUNNER}" --target-dir "${target_dir}" --output-dir "${attempt_dir}/socket-wire")
+      ;;
     *)
       echo "[tiered-tests] internal error: unknown stage ${stage}" >&2
       return 2
@@ -219,6 +225,7 @@ run_stage_attempt() {
 case "${TIER}" in
   0) STAGES=(tier0-build tier0-test-compile) ;;
   1) STAGES=(tier1-tests) ;;
+  2) STAGES=(tier2-socket-wire) ;;
   all) STAGES=(tier0-build tier0-test-compile tier1-tests) ;;
 esac
 
