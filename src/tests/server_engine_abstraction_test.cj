@@ -247,6 +247,80 @@ public class ServerEngineAbstractionTestSuite {
     }
 
     @TestCase
+    public func testSocketServerEngineShellShutdownSettlesConcurrentNativeTlsConnection(): Unit {
+        let app = App(config: Config(
+            enableNetworkChangeNotice: false,
+            tlsCertFile: resolveEngineFixturePath(ENGINE_TLS_CERT_A),
+            tlsKeyFile: resolveEngineFixturePath(ENGINE_TLS_KEY_A),
+            enableTlsPrecheck: true
+        ))
+        let engine = SocketServerEngineShell(selectionLabel: "config-opt-in-tls")
+        app.serverEngine(engine)
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let clientHello = contractTls13BuildHttpClientHelloX25519(
+            "www.example.com",
+            alpnProtocols: ["h2", "http/1.1"],
+            clientPrivateKey: Some(engineIncrementalBytes(32, start: 3840))
+        )
+        let socket = TcpSocket(IPSocketAddress.parse("127.0.0.1:${port}"))
+        let serverFuture = spawn {
+            app.listen("127.0.0.1", port)
+        }
+        try {
+            waitForShellReady(app, port)
+            socket.connect()
+            socket.write(
+                buildServerEngineAbstractionTestTlsRecordWire(
+                    clientHello.encodedClientHello
+                )
+            )
+            let _ = completeAcceptedTransportTls13ClientHandshake(
+                socket,
+                clientHello,
+                5
+            )
+
+            var attempts: Int64 = 0
+            while (
+                engine.runtimeCounterSnapshot().activeConnections != 1 &&
+                attempts < 100
+            ) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(
+                engine.runtimeCounterSnapshot().activeConnections,
+                Int64(1)
+            )
+
+            app.shutdown()
+            let _ = serverFuture.get(Duration.second * 2)
+            attempts = 0
+            while (
+                engine.runtimeCounterSnapshot().activeConnections != 0 &&
+                attempts < 40
+            ) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(
+                engine.runtimeCounterSnapshot().activeConnections,
+                Int64(0)
+            )
+        } finally {
+            app.shutdown()
+            if (!socket.isClosed()) {
+                socket.close()
+            }
+            try {
+                let _ = serverFuture.get(Duration.second * 1)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
+        }
+    }
+
+    @TestCase
     public func testSocketServerEngineShellDirectTlsListenContainsTypedSocketEndAndServesLaterSniH2Connection(): Unit {
         let acceptLimitEnv = "IGNITE_SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT"
         setVariable(acceptLimitEnv, "2")

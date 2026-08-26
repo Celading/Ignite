@@ -418,13 +418,23 @@ class SocketServerEngineShellInternalFixture {
         listener.bind()
         connectionTask = Some(spawn {
             let accepted = listener.accept()
-            control.connectionAccepted()
-            serveSocketServerEngineShellAcceptedConnection(
-                accepted,
-                app,
-                option,
-                control
-            )
+            match (control.registerAcceptedConnection(accepted)) {
+                case Some(connectionId) =>
+                    serveSocketServerEngineShellAcceptedConnection(
+                        accepted,
+                        app,
+                        option,
+                        control,
+                        connectionId
+                    )
+                case None =>
+                    if (!accepted.isClosed()) {
+                        accepted.close()
+                    }
+                    throw Exception(
+                        "socket server engine shell internal fixture rejected accepted connection"
+                    )
+            }
         })
     }
 

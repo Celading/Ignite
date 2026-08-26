@@ -267,3 +267,9 @@ app.onShutdown({
 
 - `onError` 负责统一错误语义
 - `onShutdown` 负责资源释放与退出前清理
+
+Native socket engine 的 `shutdown()` 会先停止新连接，再关闭当前登记的
+accepted socket；监听任务会用有界窗口等待已派发 connection turn 结算。因此，
+调用方如果需要确认监听侧已经退出，应同时等待自己的 `app.listen(...)` 任务返回。
+这条合同是连接所有权与停机收敛，不是 HTTP/2 GOAWAY/request drain 承诺；需要让
+在途请求自然完成时，仍应由部署层先摘流并预留业务 drain 窗口。
