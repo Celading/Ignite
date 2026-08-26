@@ -26,6 +26,8 @@
    放高级能力与部署边界，例如 WebSocket、SSE、静态托管、Swagger、TLS、优雅关闭。
 10. [`addon.md`](addon.md)
    最后看项目结构、平台矩阵、生态入口与参与方式。
+11. [`testing.md`](testing.md)
+   运行 IG0900 的 Tier 0/1 测试入口，并理解 clean-target、首失败留存与尚未覆盖的后续层级。
 
 ## 适合哪些读者
 
@@ -51,3 +53,4 @@
 - `client.md` -> `client/*`
 - `advanced.md` -> `advanced/*`
 - `addon.md` -> `ecosystem/project`
+- `testing.md` -> `engineering/testing`

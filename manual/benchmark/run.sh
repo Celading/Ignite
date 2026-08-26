@@ -48,7 +48,7 @@ if [[ "${READY}" != "1" ]]; then
   exit 1
 fi
 
-SCENARIOS="${IGNITE_BENCH_SCENARIOS:-plaintext:14 json:50 bytes/64k:65536}"
+SCENARIOS="${IGNITE_BENCH_SCENARIOS:-plaintext:14 json:51 bytes/64k:65536}"
 CONCURRENCIES="${IGNITE_BENCH_CONCURRENCIES:-${IGNITE_BENCH_CONCURRENCY:-32}}"
 
 for concurrency in ${CONCURRENCIES}; do

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+RUNNER="${ROOT}/scripts/ci/run-tiered-tests.sh"
+MOCK_CJPM="${ROOT}/scripts/ci/testing/mock-cjpm.sh"
+SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-tiered-runner-selftest.XXXXXX)"
+
+cleanup() {
+  if [[ "${SELFTEST_ROOT}" == /private/tmp/ignite-tiered-runner-selftest.* ]]; then
+    rm -rf "${SELFTEST_ROOT}"
+  fi
+}
+trap cleanup EXIT INT TERM
+
+FAIL_DIR="${SELFTEST_ROOT}/failure"
+set +e
+IGNITE_TEST_CJPM_BIN="${MOCK_CJPM}" \
+IGNITE_TEST_MOCK_FAIL_KIND="test-compile" \
+IGNITE_TEST_MOCK_EXIT_CODE="23" \
+  "${RUNNER}" --tier 0 --continue-after-failure --output-dir "${FAIL_DIR}"
+failure_exit="$?"
+set -e
+
+[[ "${failure_exit}" -eq 1 ]]
+[[ -f "${FAIL_DIR}/FAILED" ]]
+[[ ! -e "${FAIL_DIR}/COMPLETE" ]]
+[[ -f "${FAIL_DIR}/first-failure/raw.log" ]]
+[[ -f "${FAIL_DIR}/first-failure/environment.txt" ]]
+grep -q '^stage=tier0-test-compile$' "${FAIL_DIR}/first-failure/metadata.txt"
+grep -q '^exit_code=23$' "${FAIL_DIR}/first-failure/metadata.txt"
+grep -q 'MOCK_FIRST_FAILURE_SENTINEL kind=test-compile' "${FAIL_DIR}/first-failure/raw.log"
+
+SUCCESS_DIR="${SELFTEST_ROOT}/success"
+IGNITE_TEST_CJPM_BIN="${MOCK_CJPM}" \
+  "${RUNNER}" --tier all --attempts 2 --output-dir "${SUCCESS_DIR}"
+
+[[ -f "${SUCCESS_DIR}/COMPLETE" ]]
+[[ ! -e "${SUCCESS_DIR}/FAILED" ]]
+[[ ! -e "${SUCCESS_DIR}/first-failure" ]]
+[[ "$(find "${SUCCESS_DIR}/targets" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" -eq 6 ]]
+[[ "$(tail -n +2 "${SUCCESS_DIR}/summary.tsv" | wc -l | tr -d ' ')" -eq 6 ]]
+grep -q '^first_failure=none$' "${SUCCESS_DIR}/result.txt"
+
+JSON_BODY='{"framework":"ignite","version":"0.8.17","ok":true}'
+[[ "$(printf '%s' "${JSON_BODY}" | wc -c | tr -d ' ')" -eq 51 ]]
+grep -q 'json:51' "${ROOT}/manual/benchmark/run.sh"
+grep -q 'json:51' "${ROOT}/manual/benchmark/run_public_matrix.sh"
+if grep -q 'json:50' "${ROOT}/manual/benchmark/run.sh" || \
+   grep -q 'json:50' "${ROOT}/manual/benchmark/run_public_matrix.sh"; then
+  echo "[tiered-tests-selftest] stale json:50 benchmark contract" >&2
+  exit 1
+fi
+
+echo "[tiered-tests-selftest] PASS"

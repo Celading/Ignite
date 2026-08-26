@@ -17,11 +17,11 @@ fi
 
 case "${PROFILE}" in
   balanced)
-    DEFAULT_SCENARIOS="plaintext:14 json:50 bytes/64k:65536 bytes/256k:262144 bytes/1024k:1048576"
+    DEFAULT_SCENARIOS="plaintext:14 json:51 bytes/64k:65536 bytes/256k:262144 bytes/1024k:1048576"
     DEFAULT_CONCURRENCIES="1 8 32 128"
     ;;
   concurrency-stress)
-    DEFAULT_SCENARIOS="plaintext:14 json:50 bytes/64k:65536"
+    DEFAULT_SCENARIOS="plaintext:14 json:51 bytes/64k:65536"
     DEFAULT_CONCURRENCIES="64 256 1024"
     ;;
   *)
