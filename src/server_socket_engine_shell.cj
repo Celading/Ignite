@@ -401,6 +401,7 @@ func serveSocketServerEngineShellTlsTurns(
                                 accepted,
                                 option,
                                 app,
+                                control,
                                 tlsAcceptedSessionReadyHook,
                                 nativeTlsH2RuntimeHook
                             )
@@ -421,6 +422,7 @@ func serveSocketServerEngineShellTlsTurns(
                                     accepted,
                                     option,
                                     app,
+                                    control,
                                     tlsAcceptedSessionReadyHook,
                                     nativeTlsH2RuntimeHook
                                 )
@@ -447,6 +449,7 @@ func serveSocketServerEngineShellAcceptedTlsTurn(
     accepted: TcpSocket,
     option: ServerEngineListenOption,
     app: App,
+    control: SocketServerEngineShellRuntimeControl,
     tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook,
     nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
 ): Unit {
@@ -455,6 +458,7 @@ func serveSocketServerEngineShellAcceptedTlsTurn(
             accepted,
             option,
             app,
+            control,
             tlsAcceptedSessionReadyHook,
             nativeTlsH2RuntimeHook
         )
@@ -474,6 +478,7 @@ func serveSocketServerEngineShellStableTlsH2SocketTurns(
     accepted: TcpSocket,
     option: ServerEngineListenOption,
     app: App,
+    control: SocketServerEngineShellRuntimeControl,
     tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook,
     nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
 ): Unit {
@@ -544,7 +549,8 @@ func serveSocketServerEngineShellStableTlsH2SocketTurns(
             accepted,
             session,
             option,
-            app
+            app,
+            control
         )
         return
     }
@@ -655,7 +661,8 @@ func serveSocketServerEngineShellStableTlsH1SocketTurn(
     accepted: TcpSocket,
     session: ContractHttpServerAcceptedTransportSession,
     option: ServerEngineListenOption,
-    app: App
+    app: App,
+    control: SocketServerEngineShellRuntimeControl
 ): Unit {
     var turn: Int64 = 0
     while (turn < 16) {
@@ -665,23 +672,37 @@ func serveSocketServerEngineShellStableTlsH1SocketTurn(
             option.maxRequestBodySize
         )
         let request = openSocketServerEngineShellRequest(requestWire)
-        let closeAfterWrite = request.closeAfterResponse || turn + 1 >= 16
-        let carrier = dispatchSocketServerEngineShellPlaintextHttp11Turn(
-            requestWire,
-            app,
-            accepted.remoteAddress.toString(),
-            option.maxRequestBodySize
-        )
-        writeSocketServerEngineShellTlsH1Response(
-            accepted,
-            session,
-            request,
-            carrier,
-            closeAfterWrite
-        )
-        turn += 1
-        if (closeAfterWrite) {
-            return
+        var requestStarted = false
+        try {
+            control.requestStarted()
+            requestStarted = true
+            let carrier = dispatchSocketServerEngineShellPlaintextHttp11Turn(
+                requestWire,
+                app,
+                accepted.remoteAddress.toString(),
+                option.maxRequestBodySize
+            )
+            let closeAfterWrite =
+                request.closeAfterResponse ||
+                turn + 1 >= 16 ||
+                control.shutdownRequested()
+            writeSocketServerEngineShellTlsH1Response(
+                accepted,
+                session,
+                request,
+                carrier,
+                closeAfterWrite
+            )
+            control.requestCompleted()
+            requestStarted = false
+            turn += 1
+            if (closeAfterWrite || control.shutdownRequested()) {
+                return
+            }
+        } finally {
+            if (requestStarted) {
+                control.requestRejected(true)
+            }
         }
     }
 }

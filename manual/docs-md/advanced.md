@@ -268,13 +268,15 @@ app.onShutdown({
 - `onError` 负责统一错误语义
 - `onShutdown` 负责资源释放与退出前清理
 
-Native socket engine 的 `shutdown()` 会先停止新连接。普通 Native H1 会给已经开始的
-request turn 最多 5 秒完成当前响应；尚未提交响应头时会写入 `Connection: close`，
-响应头已经提交的 streaming turn 不能被追溯改写，但仍会在当前 turn 结束后关闭物理
-连接并拒绝下一次 keep-alive 请求。空闲连接、超时未完成的 handler 和其他残留
-accepted socket 随后会被强制关闭。监听任务会用有界窗口等待已派发 connection turn
-结算，因此调用方如果需要确认监听侧已经退出，应同时等待自己的 `app.listen(...)`
-任务返回。这是 Native H1 当前请求排空，不是 HTTP/2 GOAWAY 合同，也不替部署层摘流。
+Native socket engine 的 `shutdown()` 会先停止新连接。明文 Native H1 与显式实验
+Native TLS H1 会给已经开始的 request turn 最多 5 秒完成当前响应；TLS H1 使用同一套
+请求计数与结算语义，不会因为连接已加密就跳过当前 turn 的等待。尚未提交响应头时会
+写入 `Connection: close`，响应头已经提交的 streaming turn 不能被追溯改写，但仍会在
+当前 turn 结束后关闭物理连接并拒绝下一次 keep-alive 请求。空闲连接、超时未完成的
+handler 和其他残留 accepted socket 随后会被强制关闭。监听任务会用有界窗口等待已
+派发 connection turn 结算，因此调用方如果需要确认监听侧已经退出，应同时等待自己的
+`app.listen(...)` 任务返回。这是 Native H1 当前请求排空，不覆盖默认 stdx HTTPS，
+不是 HTTP/2 GOAWAY 合同，也不替部署层摘流。
 
 低层引擎接入方可以通过 `SocketServerEngineShell` 的
 `acceptedConnectionShutdownDrainHook` 在停止 accept 与强制关闭 accepted socket

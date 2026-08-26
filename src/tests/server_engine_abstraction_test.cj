@@ -710,6 +710,126 @@ public class ServerEngineAbstractionTestSuite {
     }
 
     @TestCase
+    public func testSocketServerEngineShellShutdownDrainsStartedNativeTlsH1Request(): Unit {
+        let handlerStarted = AtomicInt64(0)
+        let releaseHandler = AtomicInt64(0)
+        let laterHandlerRuns = AtomicInt64(0)
+        let app = App(config: Config(
+            enableNetworkChangeNotice: false,
+            tlsCertFile: resolveEngineFixturePath(ENGINE_TLS_CERT_A),
+            tlsKeyFile: resolveEngineFixturePath(ENGINE_TLS_KEY_A),
+            enableTlsPrecheck: true
+        ))
+        app.get("/native-tls-h1-shutdown-drain", { ctx =>
+            let _ = handlerStarted.fetchAdd(1)
+            while (releaseHandler.load() == 0) {
+                sleep(Duration.millisecond * 5)
+            }
+            let _ = ctx.sendString("native-tls-h1-shutdown-drained")
+        })
+        app.get("/native-tls-h1-shutdown-later", { ctx =>
+            let _ = laterHandlerRuns.fetchAdd(1)
+            let _ = ctx.sendString("must-not-run")
+        })
+        let engine = SocketServerEngineShell(selectionLabel: "manual-opt-in")
+        app.serverEngine(engine)
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let clientHello = contractTls13BuildHttpClientHelloX25519(
+            "www.example.com",
+            alpnProtocols: ["http/1.1"],
+            clientPrivateKey: Some(engineIncrementalBytes(32, start: 4416))
+        )
+        let socket = TcpSocket(IPSocketAddress.parse("127.0.0.1:${port}"))
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        var shutdownFuture: ?Future<Unit> = None
+        waitForShellReady(app, port)
+        socket.readTimeout = Some(Duration.second * 2)
+        socket.connect()
+        try {
+            socket.write(serverEngineAbstractionTestUInt8Array(
+                buildServerEngineAbstractionTestTlsRecordWire(
+                    clientHello.encodedClientHello
+                )
+            ))
+            let channel = completeAcceptedTransportTls13ClientHandshake(
+                socket,
+                clientHello,
+                5
+            )
+            writeAcceptedTransportSocketWireFragments(
+                socket,
+                channel.sealFragments(
+                    ContractTlsRecordContentType.ApplicationData,
+                    (
+                        "GET /native-tls-h1-shutdown-drain HTTP/1.1\r\n" +
+                        "Host: localhost\r\nConnection: keep-alive\r\n\r\n"
+                    ).toArray(),
+                    maxFragmentLen: 13
+                )
+            )
+
+            var attempts: Int64 = 0
+            while (handlerStarted.load() == 0 && attempts < 100) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(handlerStarted.load(), Int64(1))
+
+            let stopping = spawn { app.shutdown() }
+            shutdownFuture = Some(stopping)
+            sleep(Duration.millisecond * 20)
+            let _ = releaseHandler.fetchAdd(1)
+
+            let response = String.fromUtf8(channel.openApplicationData(
+                readAcceptedTransportResponseSocketFirstCompleteRecord(socket)
+            ))
+            @Assert(contains(response, "native-tls-h1-shutdown-drained"), true)
+            @Assert(contains(response.toAsciiLower(), "connection: close"), true)
+
+            try {
+                writeAcceptedTransportSocketWireFragments(
+                    socket,
+                    channel.sealFragments(
+                        ContractTlsRecordContentType.ApplicationData,
+                        (
+                            "GET /native-tls-h1-shutdown-later HTTP/1.1\r\n" +
+                            "Host: localhost\r\nConnection: close\r\n\r\n"
+                        ).toArray(),
+                        maxFragmentLen: 17
+                    )
+                )
+            } catch (_: Exception) {}
+            sleep(Duration.millisecond * 50)
+            @Assert(laterHandlerRuns.load(), Int64(0))
+
+            stopping.get(Duration.second * 2)
+            let _ = serverFuture.get(Duration.second * 2)
+            @Assert(engine.runtimeCounterSnapshot().inFlightRequests, Int64(0))
+            @Assert(engine.runtimeCounterSnapshot().activeConnections, Int64(0))
+        } finally {
+            if (releaseHandler.load() == 0) {
+                let _ = releaseHandler.fetchAdd(1)
+            }
+            app.shutdown()
+            if (!socket.isClosed()) {
+                socket.close()
+            }
+            if (let Some(stopping) <- shutdownFuture) {
+                try {
+                    stopping.get(Duration.second)
+                } catch (_: Exception) {
+                    stopping.cancel()
+                }
+            }
+            try {
+                let _ = serverFuture.get(Duration.second)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
+        }
+    }
+
+    @TestCase
     public func testSocketServerEngineShellDirectTlsListenStreamsHttp11ResponseRecords(): Unit {
         let clientChannelProbe = NativeTlsLiveIngressClientChannelProbe()
         let streamPayload = serverEngineAbstractionTestUInt8Array(
