@@ -1,7 +1,7 @@
 import ignite.*
 import ignite.native_h2.useExperimentalNativeTlsH2SocketServerEngine
 import std.env.getVariable
-import std.fs.{File, OpenMode}
+import std.fs.{File, OpenMode, exists}
 
 let H2_WIRE_CERT_FALLBACK = "testdata/tls/server-cert-a.pem"
 let H2_WIRE_KEY_FALLBACK = "testdata/tls/server-key-a.pem"

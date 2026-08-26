@@ -1,6 +1,6 @@
 import ignite.api2
 import std.env.getVariable
-import std.fs.{File, OpenMode}
+import std.fs.{File, OpenMode, exists}
 import std.collection.ArrayList
 import stdx.crypto.x509.X509Certificate
 import stdx.crypto.keys.GeneralPrivateKey

@@ -11,6 +11,7 @@ PROFILE="${IGNITE_H2SPEC_PROFILE:-generic}"
 PREPARE_ONLY="${IGNITE_H2SPEC_PREPARE_ONLY:-0}"
 SKIP_GUARD="${IGNITE_H2SPEC_SKIP_GUARD:-0}"
 SKIP_SERVER="${IGNITE_H2SPEC_SKIP_SERVER:-0}"
+READY_ATTEMPTS="${IGNITE_H2SPEC_READY_ATTEMPTS:-300}"
 STRICT_MODE="${IGNITE_H2SPEC_STRICT:-0}"
 DRYRUN_MODE="${IGNITE_H2SPEC_DRYRUN:-0}"
 OUTPUT_DIR="${IGNITE_H2SPEC_OUTPUT_DIR:-/private/tmp/ignite-h2spec-smoke/$(date -u +%Y%m%dT%H%M%SZ)-$$}"
@@ -29,6 +30,11 @@ else
     generic) SPECS_RAW="generic" ;;
     *) echo "[sample/h2wire] profile must be complete or generic" >&2; exit 2 ;;
   esac
+fi
+
+if [[ ! "${READY_ATTEMPTS}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[sample/h2wire] IGNITE_H2SPEC_READY_ATTEMPTS must be a positive integer" >&2
+  exit 2
 fi
 
 if [[ -e "${OUTPUT_DIR}" ]]; then
@@ -89,17 +95,33 @@ if [[ -z "${H2SPEC_BIN}" ]]; then
   exit 1
 fi
 
+if [[ -z "${IGNITE_SAMPLE_TLS_CERT:-}" && -f "${ROOT}/testdata/tls/server-cert-a.pem" ]]; then
+  export IGNITE_SAMPLE_TLS_CERT="${ROOT}/testdata/tls/server-cert-a.pem"
+fi
+if [[ -z "${IGNITE_SAMPLE_TLS_KEY:-}" && -f "${ROOT}/testdata/tls/server-key-a.pem" ]]; then
+  export IGNITE_SAMPLE_TLS_KEY="${ROOT}/testdata/tls/server-key-a.pem"
+fi
+export IGNITE_H2_FIXTURE_MULTIPLIER="${IGNITE_H2_FIXTURE_MULTIPLIER:-1}"
+
 if [[ "${SKIP_GUARD}" != "1" ]]; then
   IGNITE_H2_TLS_GUARD_ONLY=1 "${ROOT}/manual/samples/h2wire/probe.sh"
 fi
 
 if [[ "${SKIP_SERVER}" != "1" ]]; then
-  IGNITE_SAMPLE_SKIP_BUILD="${IGNITE_H2SPEC_SKIP_BUILD:-0}" IGNITE_SAMPLE_OUTPUT_BIN="${SERVER_BIN}" \
+  if [[ -n "${IGNITE_H2SPEC_SKIP_BUILD+x}" ]]; then
+    SERVER_SKIP_BUILD="${IGNITE_H2SPEC_SKIP_BUILD}"
+  elif [[ "${SKIP_GUARD}" != "1" ]]; then
+    SERVER_SKIP_BUILD=1
+  else
+    SERVER_SKIP_BUILD=0
+  fi
+
+  IGNITE_SAMPLE_SKIP_BUILD="${SERVER_SKIP_BUILD}" IGNITE_SAMPLE_OUTPUT_BIN="${SERVER_BIN}" \
     "${ROOT}/manual/samples/h2wire/run.sh" >"${SERVER_LOG}" 2>&1 &
   SERVER_PID="$!"
 
   ready=0
-  for _ in $(seq 1 50); do
+  for _ in $(seq 1 "${READY_ATTEMPTS}"); do
     if ! kill -0 "${SERVER_PID}" >/dev/null 2>&1; then
       echo "[sample/h2wire] server exited before h2spec could connect." >&2
       echo "[sample/h2wire] inspect ${SERVER_LOG}" >&2

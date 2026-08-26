@@ -130,7 +130,7 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 |------|--------|------|
 | `IGNITE_SAMPLE_TLS_CERT` | `testdata/tls/server-cert-a.pem` | TLS 证书路径 |
 | `IGNITE_SAMPLE_TLS_KEY` | `testdata/tls/server-key-a.pem` | TLS 私钥路径 |
-| `IGNITE_H2_FIXTURE_MULTIPLIER` | `64` | 响应体大小 = 4096 × 51B × multiplier。默认约 13 MiB |
+| `IGNITE_H2_FIXTURE_MULTIPLIER` | `run.sh: 64` / `h2spec smoke: 1` | 响应体大小 = 4096 × 51B × multiplier；一致性入口避免在 listen 前生成无关的大夹具 |
 | `IGNITE_SAMPLE_WRITE_TIMEOUT_SECS` | `30` | 服务端 writeTimeout 值（秒） |
 | `IGNITE_STDX_STATIC` | 自动探测 | 指向 `cj_stdx_*_llvm/static` |
 | `IGNITE_CJ_RUNTIME_LIB_DIR` | 自动探测 | 指向 Cangjie 运行时动态库目录 |
@@ -146,6 +146,7 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 | `IGNITE_H2SPEC_PREPARE_ONLY` | `0` | 只打印 h2spec 命令，不实际执行 |
 | `IGNITE_H2SPEC_STRICT` | `0` | h2spec strict mode |
 | `IGNITE_H2SPEC_DRYRUN` | `0` | 只展示 h2spec case 列表 |
+| `IGNITE_H2SPEC_READY_ATTEMPTS` | `300` | 等待 attempt-local sample 编译并就绪的 100ms 轮数 |
 | `IGNITE_STALL_DELAY_MS` | `35000` | stall 验证器：single 模式下客户端延迟读取的时间（ms） |
 | `IGNITE_STALL_PATH` | `/file` | stall 验证器：single 模式下请求路径 |
 | `IGNITE_STALL_CONCURRENCY` | `1` | stall 验证器：并发延迟请求数 |
