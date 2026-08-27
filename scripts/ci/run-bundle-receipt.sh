@@ -9,8 +9,10 @@ HAP_BIN="${IGNITE_BUNDLE_HAP_BIN:-hap}"
 CJC_BIN="${IGNITE_BUNDLE_CJC_BIN:-cjc}"
 GIT_BIN="${IGNITE_BUNDLE_GIT_BIN:-git}"
 ALLOW_DIRTY="${IGNITE_BUNDLE_ALLOW_DIRTY:-0}"
-OPENSSL_LIB="${IGNITE_BUNDLE_OPENSSL_LIB:-/opt/homebrew/opt/openssl@3/lib}"
+OPENSSL_LIB="${IGNITE_BUNDLE_OPENSSL_LIB:-}"
 PROJECTION="source"
+TMP_ROOT="${IGNITE_BUNDLE_TMP_ROOT:-${TMPDIR:-/tmp}}"
+TMP_ROOT="${TMP_ROOT%/}"
 
 usage() {
   cat <<'EOF'
@@ -20,11 +22,13 @@ Optional:
   --platform-id <id>       Receipt label (default: macos-arm64)
   --expected-target <id>   Exact native target (default: aarch64-apple-darwin)
   --output-dir <path>      New, non-existing result directory
-  --openssl-lib <path>     Verified OpenSSL library directory for HapCLI child repair
+  --openssl-lib <path>     Optional verified OpenSSL directory; enables bounded
+                           HapCLI child environment repair
   --projection <mode>      source or center (default: source)
   -h, --help               Show this help
 
-The runner accepts a clean Git checkpoint, exports it to an isolated directory,
+The runner accepts a clean Git checkpoint, requires the declared target to match
+the native compiler target, exports it to an isolated directory,
 normalizes the three known Preview Git dependencies to their center versions in
 that copy only, asks HapCLI/CJPM to validate the package, creates a test-free source
 archive, extracts it, and builds a minimal external consumer against the extracted
@@ -34,6 +38,16 @@ consumer build to prove that manifest's dependency closure.
 It does not edit cjpm.toml, upload a package, query public indexing, install a
 binary, sign an artifact, or certify another platform.
 EOF
+}
+
+run_hap() {
+  local action="$1"
+  shift
+  local args=("${action}" "$@")
+  if [[ -n "${OPENSSL_LIB}" ]]; then
+    args+=(--env-fix --openssl-lib "${OPENSSL_LIB}")
+  fi
+  "${HAP_BIN}" "${args[@]}"
 }
 
 fail_receipt() {
@@ -73,16 +87,15 @@ done
 
 [[ "${PLATFORM_ID}" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "[bundle-receipt] invalid platform id" >&2; exit 2; }
 [[ "${EXPECTED_TARGET}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "[bundle-receipt] invalid target" >&2; exit 2; }
-[[ "${PLATFORM_ID}" == "macos-arm64" && "${EXPECTED_TARGET}" == "aarch64-apple-darwin" ]] || {
-  echo "[bundle-receipt] this receipt currently accepts only macos-arm64 / aarch64-apple-darwin" >&2
-  exit 2
-}
 [[ "${ALLOW_DIRTY}" == "0" || "${ALLOW_DIRTY}" == "1" ]] || { echo "[bundle-receipt] IGNITE_BUNDLE_ALLOW_DIRTY must be 0 or 1" >&2; exit 2; }
 [[ "${PROJECTION}" == "source" || "${PROJECTION}" == "center" ]] || { echo "[bundle-receipt] projection must be source or center" >&2; exit 2; }
 command -v "${HAP_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] HapCLI is unavailable: ${HAP_BIN}" >&2; exit 2; }
 command -v "${CJC_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] cjc is unavailable: ${CJC_BIN}" >&2; exit 2; }
 command -v "${GIT_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] git is unavailable: ${GIT_BIN}" >&2; exit 2; }
-[[ -d "${OPENSSL_LIB}" || "${ALLOW_DIRTY}" == "1" ]] || { echo "[bundle-receipt] OpenSSL library directory is unavailable: ${OPENSSL_LIB}" >&2; exit 2; }
+if [[ -n "${OPENSSL_LIB}" && ! -d "${OPENSSL_LIB}" ]]; then
+  echo "[bundle-receipt] explicitly requested OpenSSL library directory is unavailable: ${OPENSSL_LIB}" >&2
+  exit 2
+fi
 
 GIT_ROOT="$(${GIT_BIN} -C "${ROOT}" rev-parse --show-toplevel 2>/dev/null || true)"
 [[ "${GIT_ROOT}" == "${ROOT}" ]] || { echo "[bundle-receipt] repository root mismatch" >&2; exit 2; }
@@ -108,7 +121,7 @@ grep -Fq "[target.${EXPECTED_TARGET}]" "${ROOT}/cjpm.toml" || {
 
 SHORT_SHA="$(${GIT_BIN} -C "${ROOT}" rev-parse --short=12 HEAD)"
 if [[ -z "${RUN_DIR}" ]]; then
-  RUN_DIR="/private/tmp/ignite-bundle-receipts/$(date -u +%Y%m%dT%H%M%SZ)-${PLATFORM_ID}-${SHORT_SHA}-$$"
+  RUN_DIR="${TMP_ROOT}/ignite-bundle-receipts/$(date -u +%Y%m%dT%H%M%SZ)-${PLATFORM_ID}-${SHORT_SHA}-$$"
 fi
 [[ ! -e "${RUN_DIR}" ]] || { echo "[bundle-receipt] refusing to reuse result directory: ${RUN_DIR}" >&2; exit 2; }
 mkdir -p "$(dirname "${RUN_DIR}")"
@@ -130,7 +143,12 @@ mkdir "${SOURCE_DIR}" "${PACKAGE_PARENT}" "${EXTRACT_DIR}" "${CONSUMER_DIR}"
   echo "git_branch=$(${GIT_BIN} -C "${ROOT}" branch --show-current)"
   echo "git_dirty_allowed=${ALLOW_DIRTY}"
   echo "projection=${PROJECTION}"
-  echo "openssl_lib=${OPENSSL_LIB}"
+  echo "openssl_lib=${OPENSSL_LIB:-not-set}"
+  if [[ -n "${OPENSSL_LIB}" ]]; then
+    echo "hap_env_fix_enabled=1"
+  else
+    echo "hap_env_fix_enabled=0"
+  fi
   echo "hap_bin=${HAP_BIN}"
   printf '%s\n' "${CJC_VERSION}"
 } >"${RUN_DIR}/environment.txt"
@@ -158,7 +176,7 @@ normalize_dependency "lisi" '  lisi = { git = "https://gitcode.com/cinyu/lisi.gi
 echo "[bundle-receipt] validating isolated center-shaped package"
 (
   cd "${SOURCE_DIR}"
-  "${HAP_BIN}" bundle --project "${SOURCE_DIR}" --skip-lint --env-fix --openssl-lib "${OPENSSL_LIB}"
+  run_hap bundle --project "${SOURCE_DIR}" --skip-lint
 ) >"${RUN_DIR}/bundle.log" 2>&1
 BUNDLE_EXIT="$?"
 [[ "${BUNDLE_EXIT}" -eq 0 ]] || fail_receipt "BUNDLE_VALIDATION_FAIL" "HapCLI/CJPM bundle validation failed"
@@ -225,6 +243,23 @@ EXTRACTED_PACKAGE="${EXTRACT_DIR}/${PACKAGE_NAME}"
 [[ -f "${EXTRACTED_PACKAGE}/cjpm.toml" && -d "${EXTRACTED_PACKAGE}/src" ]] || fail_receipt "CONSUMER_EXTRACT_FAIL" "extracted package shape is incomplete"
 
 mkdir "${CONSUMER_DIR}/src"
+TARGET_CONFIG="${RUN_DIR}/target-config.toml"
+awk -v target="${EXPECTED_TARGET}" '
+  BEGIN {
+    exact = "[target." target "]"
+    prefix = "[target." target "."
+    capture = 0
+  }
+  /^\[target\./ {
+    if ($0 == exact || index($0, prefix) == 1) {
+      capture = 1
+    } else if (capture) {
+      exit
+    }
+  }
+  capture { print }
+' "${SOURCE_DIR}/cjpm.toml" >"${TARGET_CONFIG}"
+grep -Fq "[target.${EXPECTED_TARGET}]" "${TARGET_CONFIG}" || fail_receipt "CONSUMER_TARGET_PROJECTION_FAIL" "selected target configuration could not be projected"
 {
   echo '[package]'
   echo '  cjc-version = "1.0.0"'
@@ -236,9 +271,7 @@ mkdir "${CONSUMER_DIR}/src"
   echo '[dependencies]'
   printf '  ignite = { path = "%s" }\n' "${EXTRACTED_PACKAGE}"
   echo
-  printf '[target.%s]\n' "${EXPECTED_TARGET}"
-  printf '  [target.%s.bin-dependencies]\n' "${EXPECTED_TARGET}"
-  echo '    path-option = ["${CANGJIE_STDX_PATH}/cj_stdx_darwin_aarch64_llvm/static/stdx"]'
+  cat "${TARGET_CONFIG}"
 } >"${CONSUMER_DIR}/cjpm.toml"
 {
   echo 'package ignite_bundle_consumer'
@@ -257,7 +290,7 @@ mkdir "${CONSUMER_DIR}/src"
 echo "[bundle-receipt] building isolated external consumer"
 (
   cd "${CONSUMER_DIR}"
-  "${HAP_BIN}" build --project "${CONSUMER_DIR}" --env-fix --openssl-lib "${OPENSSL_LIB}"
+  run_hap build --project "${CONSUMER_DIR}"
 ) >"${RUN_DIR}/consumer-build.log" 2>&1
 CONSUMER_EXIT="$?"
 [[ "${CONSUMER_EXIT}" -eq 0 ]] || fail_receipt "CONSUMER_BUILD_FAIL" "external consumer build failed"
@@ -279,6 +312,11 @@ fi
   echo "bundle_validation=PASS"
   echo "source_archive=PASS"
   echo "external_consumer_build=PASS"
+  if [[ -n "${OPENSSL_LIB}" ]]; then
+    echo "hap_child_env_repair=EXECUTED"
+  else
+    echo "hap_child_env_repair=NOT_REQUESTED"
+  fi
   echo "artifact=${ARTIFACT}"
   if [[ "${PROJECTION}" == "center" ]]; then
     echo "center_manifest_dependency_closure=PASS"

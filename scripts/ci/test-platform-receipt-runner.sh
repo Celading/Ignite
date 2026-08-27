@@ -3,14 +3,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER="${ROOT}/scripts/ci/run-platform-receipt.sh"
-SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-platform-receipt-selftest.XXXXXX)"
+SELFTEST_TMP_ROOT="${TMPDIR:-/tmp}"
+SELFTEST_TMP_ROOT="${SELFTEST_TMP_ROOT%/}"
+SELFTEST_ROOT="$(mktemp -d "${SELFTEST_TMP_ROOT}/ignite-platform-receipt-selftest.XXXXXX")"
 DIRTY_SENTINEL="${ROOT}/.ignite-platform-receipt-selftest-dirty.$$"
 
 cleanup() {
   if [[ "${DIRTY_SENTINEL}" == "${ROOT}"/.ignite-platform-receipt-selftest-dirty.* ]]; then
     rm -f "${DIRTY_SENTINEL}"
   fi
-  if [[ "${SELFTEST_ROOT}" == /private/tmp/ignite-platform-receipt-selftest.* ]]; then
+  if [[ "${SELFTEST_ROOT}" == "${SELFTEST_TMP_ROOT}"/ignite-platform-receipt-selftest.* ]]; then
     rm -rf "${SELFTEST_ROOT}"
   fi
 }

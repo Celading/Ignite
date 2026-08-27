@@ -3,14 +3,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER="${ROOT}/scripts/ci/run-bundle-receipt.sh"
-SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-bundle-receipt-selftest.XXXXXX)"
+SELFTEST_TMP_ROOT="${TMPDIR:-/tmp}"
+SELFTEST_TMP_ROOT="${SELFTEST_TMP_ROOT%/}"
+SELFTEST_ROOT="$(mktemp -d "${SELFTEST_TMP_ROOT}/ignite-bundle-receipt-selftest.XXXXXX")"
 DIRTY_SENTINEL="${ROOT}/.ignite-bundle-receipt-selftest-dirty.$$"
 
 cleanup() {
   if [[ "${DIRTY_SENTINEL}" == "${ROOT}"/.ignite-bundle-receipt-selftest-dirty.* ]]; then
     rm -f "${DIRTY_SENTINEL}"
   fi
-  if [[ "${SELFTEST_ROOT}" == /private/tmp/ignite-bundle-receipt-selftest.* ]]; then
+  if [[ "${SELFTEST_ROOT}" == "${SELFTEST_TMP_ROOT}"/ignite-bundle-receipt-selftest.* ]]; then
     rm -rf "${SELFTEST_ROOT}"
   fi
 }
@@ -30,6 +32,16 @@ cat >"${MOCK_HAP}" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 action="${1:-}"
+shift || true
+if [[ "${IGNITE_BUNDLE_EXPECT_ENV_FIX:-0}" == "1" ]]; then
+  printf '%s\n' "$@" | grep -Fxq -- '--env-fix'
+  printf '%s\n' "$@" | grep -Fxq -- "${IGNITE_BUNDLE_EXPECT_OPENSSL_LIB}"
+else
+  if printf '%s\n' "$@" | grep -Fxq -- '--env-fix'; then
+    echo "unexpected implicit env repair" >&2
+    exit 33
+  fi
+fi
 if [[ "${IGNITE_BUNDLE_MOCK_FAIL_ACTION:-}" == "${action}" ]]; then
   echo "MOCK_${action}_FAIL" >&2
   exit 31
@@ -45,6 +57,11 @@ case "${action}" in
     dependency_path="$(sed -n 's/.*ignite = { path = "\([^"]*\)" }.*/\1/p' cjpm.toml)"
     [[ -f "${dependency_path}/cjpm.toml" ]]
     [[ -d "${dependency_path}/src" ]]
+    grep -Fq "[target.${IGNITE_BUNDLE_MOCK_TARGET:-aarch64-apple-darwin}]" cjpm.toml
+    if [[ "${IGNITE_BUNDLE_MOCK_TARGET:-aarch64-apple-darwin}" == "x86_64-unknown-linux-gnu" ]]; then
+      grep -Fq '${CANGJIE_STDX_PATH}/linux_x86_64_llvm/static/stdx' cjpm.toml
+      ! grep -Fq 'cj_stdx_darwin_aarch64_llvm' cjpm.toml
+    fi
     for required in \
       server_engine_legacy_closeout_diagnostics.cj \
       server_engine_legacy_runtime_concurrency_gates.cj \
@@ -98,6 +115,8 @@ IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
 [[ -f "${SUCCESS_DIR}/checksums.sha256" ]]
 grep -q '^status=BUNDLE_SELFTEST_PASS$' "${SUCCESS_DIR}/result.txt"
 grep -q '^external_consumer_build=PASS$' "${SUCCESS_DIR}/result.txt"
+grep -q '^hap_child_env_repair=NOT_REQUESTED$' "${SUCCESS_DIR}/result.txt"
+grep -q '^openssl_lib=not-set$' "${SUCCESS_DIR}/environment.txt"
 grep -q '^center_upload=NOT_EXECUTED$' "${SUCCESS_DIR}/result.txt"
 grep -q 'ignite-0.8.17/cjpm.toml' "${SUCCESS_DIR}/archive-members.txt"
 ! grep -Eq '/(manual|testdata|scripts|target|_helper|\.git)(/|$)' "${SUCCESS_DIR}/archive-members.txt"
@@ -116,6 +135,66 @@ grep -q '^projection=center$' "${CENTER_SUCCESS_DIR}/result.txt"
 grep -q '^center_manifest_dependency_closure=PASS$' "${CENTER_SUCCESS_DIR}/result.txt"
 grep -q '^center_upload=NOT_EXECUTED$' "${CENTER_SUCCESS_DIR}/result.txt"
 ! grep -Eq '/(manual|testdata|scripts|target|_helper|\.git)(/|$)' "${CENTER_SUCCESS_DIR}/archive-members.txt"
+
+LINUX_SUCCESS_DIR="${SELFTEST_ROOT}/linux-success"
+IGNITE_BUNDLE_ALLOW_DIRTY=1 \
+IGNITE_BUNDLE_MOCK_TARGET=x86_64-unknown-linux-gnu \
+IGNITE_BUNDLE_CJC_BIN="${MOCK_CJC}" \
+IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
+  "${RUNNER}" \
+    --platform-id linux-x86_64 \
+    --expected-target x86_64-unknown-linux-gnu \
+    --projection center \
+    --output-dir "${LINUX_SUCCESS_DIR}"
+
+[[ -f "${LINUX_SUCCESS_DIR}/SELFTEST_COMPLETE" ]]
+grep -q '^platform_id=linux-x86_64$' "${LINUX_SUCCESS_DIR}/result.txt"
+grep -q '^target=x86_64-unknown-linux-gnu$' "${LINUX_SUCCESS_DIR}/result.txt"
+grep -Fq '[target.x86_64-unknown-linux-gnu]' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
+grep -Fq '${CANGJIE_STDX_PATH}/linux_x86_64_llvm/static/stdx' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
+! grep -Fq 'cj_stdx_darwin_aarch64_llvm' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
+
+MOCK_OPENSSL_LIB="${SELFTEST_ROOT}/openssl-lib"
+mkdir "${MOCK_OPENSSL_LIB}"
+OPENSSL_SUCCESS_DIR="${SELFTEST_ROOT}/openssl-success"
+IGNITE_BUNDLE_ALLOW_DIRTY=1 \
+IGNITE_BUNDLE_EXPECT_ENV_FIX=1 \
+IGNITE_BUNDLE_EXPECT_OPENSSL_LIB="${MOCK_OPENSSL_LIB}" \
+IGNITE_BUNDLE_CJC_BIN="${MOCK_CJC}" \
+IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
+  "${RUNNER}" \
+    --openssl-lib "${MOCK_OPENSSL_LIB}" \
+    --output-dir "${OPENSSL_SUCCESS_DIR}"
+
+grep -q '^hap_child_env_repair=EXECUTED$' "${OPENSSL_SUCCESS_DIR}/result.txt"
+grep -q '^hap_env_fix_enabled=1$' "${OPENSSL_SUCCESS_DIR}/environment.txt"
+
+set +e
+IGNITE_BUNDLE_ALLOW_DIRTY=1 \
+IGNITE_BUNDLE_MOCK_TARGET=made-up-unknown-target \
+IGNITE_BUNDLE_CJC_BIN="${MOCK_CJC}" \
+IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
+  "${RUNNER}" \
+    --expected-target made-up-unknown-target \
+    --output-dir "${SELFTEST_ROOT}/undeclared" \
+    >"${SELFTEST_ROOT}/undeclared.log" 2>&1
+UNDECLARED_EXIT="$?"
+set -e
+[[ "${UNDECLARED_EXIT}" -eq 2 ]]
+grep -q 'expected target is not declared' "${SELFTEST_ROOT}/undeclared.log"
+
+set +e
+IGNITE_BUNDLE_ALLOW_DIRTY=1 \
+IGNITE_BUNDLE_CJC_BIN="${MOCK_CJC}" \
+IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
+  "${RUNNER}" \
+    --openssl-lib "${SELFTEST_ROOT}/missing-openssl" \
+    --output-dir "${SELFTEST_ROOT}/missing-openssl-run" \
+    >"${SELFTEST_ROOT}/missing-openssl.log" 2>&1
+MISSING_OPENSSL_EXIT="$?"
+set -e
+[[ "${MISSING_OPENSSL_EXIT}" -eq 2 ]]
+grep -q 'explicitly requested OpenSSL library directory is unavailable' "${SELFTEST_ROOT}/missing-openssl.log"
 
 FAILURE_DIR="${SELFTEST_ROOT}/failure"
 set +e

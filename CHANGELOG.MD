@@ -5,6 +5,7 @@
 
 ### v0.8.17 `Ignite Preview`
 
+- `+验证` 原生平台与源码包消费者回执不再写死 macOS `/private/tmp`、Darwin arm64 stdx 或 Homebrew OpenSSL；任一已声明 target 必须与 `cjc -v` 完全一致，消费者复用该 target 配置，显式环境修复会单独记入回执
 - `=文档` 平台验收按静态库交付重新裁决：桌面/服务器目标要求原生 build/test 与包投影消费回执；签名、安装、启动和设备回执只属于确实适用的下游应用集成，`not-applicable` 不计为通过
 - `=文档` 三语平台矩阵改为按本机验证、发布基线、target 已声明/待回执和未声明分级；移除无当前证据的统一绿色状态与 OpenHarmony x86_64 认证说法，并明确 target 不等于 build/test/package/install/device 通过
 - `=文档` 三语 README 补齐 0.8.16 能力边界，Manual 新增 Native H1 100/417、typed request admission 与 ClientResponse 自有响应头兼容说明

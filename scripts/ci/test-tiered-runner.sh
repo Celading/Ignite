@@ -6,10 +6,12 @@ RUNNER="${ROOT}/scripts/ci/run-tiered-tests.sh"
 MOCK_CJPM="${ROOT}/scripts/ci/testing/mock-cjpm.sh"
 MOCK_H2SPEC="${ROOT}/scripts/ci/testing/mock-h2spec.sh"
 H2SPEC_READY_PROBE="${ROOT}/scripts/ci/wait-h2spec-server-ready.sh"
-SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-tiered-runner-selftest.XXXXXX)"
+SELFTEST_TMP_ROOT="${TMPDIR:-/tmp}"
+SELFTEST_TMP_ROOT="${SELFTEST_TMP_ROOT%/}"
+SELFTEST_ROOT="$(mktemp -d "${SELFTEST_TMP_ROOT}/ignite-tiered-runner-selftest.XXXXXX")"
 
 cleanup() {
-  if [[ "${SELFTEST_ROOT}" == /private/tmp/ignite-tiered-runner-selftest.* ]]; then
+  if [[ "${SELFTEST_ROOT}" == "${SELFTEST_TMP_ROOT}"/ignite-tiered-runner-selftest.* ]]; then
     rm -rf "${SELFTEST_ROOT}"
   fi
 }

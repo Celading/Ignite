@@ -9,6 +9,8 @@ TIERED_RUNNER="${IGNITE_PLATFORM_TIERED_RUNNER:-${ROOT}/scripts/ci/run-tiered-te
 CJC_BIN="${IGNITE_PLATFORM_CJC_BIN:-cjc}"
 GIT_BIN="${IGNITE_PLATFORM_GIT_BIN:-git}"
 ALLOW_DIRTY="${IGNITE_PLATFORM_ALLOW_DIRTY:-0}"
+TMP_ROOT="${IGNITE_PLATFORM_TMP_ROOT:-${TMPDIR:-/tmp}}"
+TMP_ROOT="${TMP_ROOT%/}"
 
 usage() {
   cat <<'EOF'
@@ -103,7 +105,7 @@ fi
 
 SHORT_SHA="$(${GIT_BIN} -C "${ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo no-git)"
 if [[ -z "${RUN_DIR}" ]]; then
-  RUN_DIR="/private/tmp/ignite-platform-receipts/$(date -u +%Y%m%dT%H%M%SZ)-${PLATFORM_ID}-${SHORT_SHA}-$$"
+  RUN_DIR="${TMP_ROOT}/ignite-platform-receipts/$(date -u +%Y%m%dT%H%M%SZ)-${PLATFORM_ID}-${SHORT_SHA}-$$"
 fi
 if [[ -e "${RUN_DIR}" ]]; then
   echo "[platform-receipt] refusing to reuse result directory: ${RUN_DIR}" >&2

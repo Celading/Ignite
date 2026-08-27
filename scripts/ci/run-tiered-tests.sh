@@ -10,6 +10,8 @@ RUN_DIR="${IGNITE_TEST_OUTPUT_DIR:-}"
 TIER2_RUNNER="${ROOT}/scripts/ci/run-tier2-socket-wire.sh"
 TIER3_RUNNER="${ROOT}/scripts/ci/run-tier3-h2spec.sh"
 H2SPEC_BIN="${IGNITE_TEST_H2SPEC_BIN:-}"
+TMP_ROOT="${IGNITE_TEST_TMP_ROOT:-${TMPDIR:-/tmp}}"
+TMP_ROOT="${TMP_ROOT%/}"
 
 usage() {
   cat <<'EOF'
@@ -80,7 +82,7 @@ fi
 
 SHORT_SHA="$(git -C "${ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo no-git)"
 if [[ -z "${RUN_DIR}" ]]; then
-  RUN_DIR="/private/tmp/ignite-tiered-tests/$(date -u +%Y%m%dT%H%M%SZ)-${SHORT_SHA}-$$"
+  RUN_DIR="${TMP_ROOT}/ignite-tiered-tests/$(date -u +%Y%m%dT%H%M%SZ)-${SHORT_SHA}-$$"
 fi
 
 if [[ -e "${RUN_DIR}" ]]; then
