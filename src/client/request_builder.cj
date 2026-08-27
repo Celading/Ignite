@@ -49,6 +49,7 @@ public class RequestBuilder {
     var _multipartFiles: ?ArrayList<MultipartFile> = None
     var _x509VerifyOverride: ?security.X509VerifyOption = None
     var _retryOverride: ?ClientRetryConfig = None
+    var _cancellationToken: ?ClientCancellationToken = None
     var _requestCryptoConfig: ?api2.ClientCryptoConfig = None
     var _transportBackendHintOverride: ?String = None
     var _allowExperimentalTransportOverride: ?Bool = None
@@ -220,6 +221,17 @@ public class RequestBuilder {
 
     public func withRetryPolicy(config: ClientRetryConfig): RequestBuilder {
         retry(config)
+    }
+
+    /// Adds caller-owned cancellation at pre-dispatch and Ignite-owned retry
+    /// wait boundaries. It does not interrupt an already-blocking socket call.
+    public func cancellation(token: ClientCancellationToken): RequestBuilder {
+        _cancellationToken = Some(token)
+        this
+    }
+
+    public func withCancellation(token: ClientCancellationToken): RequestBuilder {
+        cancellation(token)
     }
 
     public func disableRetry(): RequestBuilder {
@@ -679,6 +691,7 @@ public class RequestBuilder {
 
         while (true) {
             try {
+                throwIfCancelled(if (attempt == 1) { "pre_dispatch" } else { "retry_wait" })
                 let nativeConnectHost = resolveNativeHostOverride(
                     _nativeHostOverrides,
                     nativeRequestUrl
@@ -853,9 +866,41 @@ public class RequestBuilder {
                     hook(resp)
                 }
                 return resp
+            } catch (e: ClientCancellationException) {
+                let retryCount = attempt - 1
+                let durationMs = elapsedMs(observeStart)
+                let observed = buildObservedSnapshot(
+                    e,
+                    durationMs,
+                    retryCount,
+                    collectObserveFields(),
+                    e.phase,
+                    false,
+                    selectionDecision
+                )
+                notifyObserveHooks(observed)
+                notifyErrorHooks(Exception(observed.toLogLine()))
+                throw e
             } catch (e: Exception) {
                 if (shouldRetryError(e, retryCfg, canRetryMethod, attempt)) {
-                    applyBackoffDelay(retryCfg, attempt)
+                    try {
+                        applyBackoffDelay(retryCfg, attempt)
+                    } catch (cancelled: ClientCancellationException) {
+                        let retryCount = attempt - 1
+                        let durationMs = elapsedMs(observeStart)
+                        let observed = buildObservedSnapshot(
+                            cancelled,
+                            durationMs,
+                            retryCount,
+                            collectObserveFields(),
+                            cancelled.phase,
+                            false,
+                            selectionDecision
+                        )
+                        notifyObserveHooks(observed)
+                        notifyErrorHooks(Exception(observed.toLogLine()))
+                        throw cancelled
+                    }
                     attempt += 1
                     continue
                 }
@@ -1116,9 +1161,25 @@ public class RequestBuilder {
 
     func applyRetryDelay(delayMs: Int64): Unit {
         if (delayMs <= 0) {
+            throwIfCancelled("retry_wait")
             return
         }
-        spinWait(delayMs)
+        var remaining = delayMs
+        while (remaining > 0) {
+            throwIfCancelled("retry_wait")
+            let slice = if (remaining > 10) { Int64(10) } else { remaining }
+            spinWait(slice)
+            remaining -= slice
+        }
+        throwIfCancelled("retry_wait")
+    }
+
+    func throwIfCancelled(phase: String): Unit {
+        if (let Some(token) <- _cancellationToken) {
+            if (token.isCancelled()) {
+                throw ClientCancellationException(phase)
+            }
+        }
     }
 
     func computeStatusRetryDelayMs(

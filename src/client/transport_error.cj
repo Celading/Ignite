@@ -303,6 +303,10 @@ func buildClientObserveSnapshot(
 
 
 func classifyTransportErrorFamily(origin: Exception): String {
+    match (origin) {
+        case _: ClientCancellationException => return "CANCELLED"
+        case _ => ()
+    }
     let msg = origin.message.toAsciiLower()
     if (containsTransportStr(msg, "native h2 network") && containsTransportTimeoutHint(msg)) {
         return "TIMEOUT"
@@ -391,6 +395,9 @@ func classifyTransportErrorPhase(origin: Exception, phaseHint: String): String {
 }
 
 func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: String): String {
+    if (family == "CANCELLED") {
+        return "client_cancelled"
+    }
     let msg = origin.message.toAsciiLower()
     if (family == "CRYPTO") {
         if (containsTransportStr(msg, "unavailable")) {

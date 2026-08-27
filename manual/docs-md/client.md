@@ -149,6 +149,38 @@ let client = RestClient().useRetry(ClientRetryConfig(
 - `Retry-After` 不会放宽现有幂等方法、最大尝试次数或 one-pass body 禁止重放
   的边界
 
+### Request cancellation
+
+当调用方已经放弃请求时，可以把一个线程安全、单向生效的 token 交给单次
+`RequestBuilder`：
+
+```cangjie
+let token = ClientCancellationToken()
+
+let future = spawn {
+    client.request()
+        .method("GET")
+        .url("http://127.0.0.1:8080/work")
+        .cancellation(token)
+        .send()
+}
+
+// 由调用方在超时、上游断开或业务退出时触发
+token.cancel()
+```
+
+- `cancel()` 是幂等的；token 一旦取消不会恢复，可被多个执行流安全读取
+- 已取消的 token 会在 transport dispatch 前抛出
+  `ClientCancellationException`，其 `phase` 为 `pre_dispatch`
+- Ignite 自己持有的 `Retry-After` 和 transport-error backoff 等待会分片检查
+  token；取消后不会继续 replay，异常 `phase` 为 `retry_wait`
+- 取消会进入 client observe/error hook，稳定分类为
+  `CANCELLED / client_cancelled / retryable=false / connectionConsumed=false`
+- `withCancellation(token)` 是 `cancellation(token)` 的等价写法
+- 当前契约不打断已经阻塞在底层的 connect/read/write；这些调用仍由既有
+  read/write/transport timeout 收口。它也不是通用 task cancellation、OS
+  signal、Native H2 multiplex stream cancellation 或断点续传 API
+
 ### Proxy policy
 
 稳定的 stdx Client 会在没有显式策略时沿用 stdx 行为，从进程环境读取
