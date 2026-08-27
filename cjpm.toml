@@ -14,6 +14,7 @@
     "src/banner_render_test.cj",
     "src/inproc_test_port_internal_test.cj",
     "src/io_driver_http_probe_catalog_internal_test.cj",
+    "src/response_transport_lifecycle_internal_test.cj",
     "src/server_engine_legacy_closeout_diagnostics.cj",
     "src/server_engine_legacy_runtime_concurrency_gates.cj",
     "src/server_engine_legacy_default_flip_gates_01.cj",

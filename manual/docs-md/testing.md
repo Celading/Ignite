@@ -54,6 +54,27 @@ target 上通过 build/test；结果会明确写出 package/install/device 未�
 - `first-failure/`：首次失败的命令、原始日志和元数据，只写一次；
 - `COMPLETE` 或 `FAILED`：互斥的最终状态标记。
 
+## 可分发源码包回执
+
+macOS arm64 的原生 build/test 回执通过后，可以从同一个干净 Git
+checkpoint 继续运行一键源码包验收：
+
+```bash
+./scripts/ci/run-bundle-receipt.sh
+```
+
+这个入口不会改写仓内 `cjpm.toml`。它先用 `git archive` 导出精确提交，
+只在隔离副本中把 `jinguissl 0.7.7`、`seajson 1.5.1`、`lisi 0.1.14`
+切成中心仓依赖，再由 HapCLI 执行 CJPM bundle 校验和子进程级 OpenSSL
+环境修复。校验通过后，入口按 manifest 的 `include/exclude` 生成源码
+tarball、检查内部/helper/target/test 残留、写入 SHA-256，最后解包并从
+独立最小项目通过 path dependency 构建一个 `App()` 消费者。
+
+`COMPLETE` 只证明该提交在当前 macOS arm64 主机上通过包校验、受控源码
+归档和解包后外部消费者构建；它不表示执行了中心仓上传、公开索引查询、
+安装、签名、设备启动或其他平台认证。HapCLI 必须可用；OpenSSL 不在
+默认 Homebrew stable 路径时可传 `--openssl-lib <path>`。
+
 默认遇到首次失败就停止，不做隐式重试。需要观察偶发失败时，可以显式增加 clean-target 尝试并继续采样：
 
 ```bash
@@ -92,9 +113,12 @@ HQ-0924 入口兼容，`--tier all` 仍只表示 Tier 0 加 Tier 1；Tier 2/3
 ```bash
 ./scripts/ci/test-tiered-runner.sh
 ./scripts/ci/test-platform-receipt-runner.sh
+./scripts/ci/test-bundle-receipt-runner.sh
 ```
 
 自测使用仓内 mock 命令注入固定退出码，验证阶段、Tier 2 suite 和
 Tier 3 h2spec 的首次失败不会丢失，也验证 Tier 3 complete profile 不会
 泄漏 `generic` selector，缺工具不会误报通过。它只验证测试入口本身，
-不替代真实 `cjpm` 或 h2spec 测试。
+不替代真实 `cjpm` 或 h2spec 测试。源码包自测还会检查隔离依赖归一化、
+归档残留策略、外部消费者依赖路径和失败回执；dirty 模式只能产生
+`SELFTEST_COMPLETE`，不能伪装成正式验收。

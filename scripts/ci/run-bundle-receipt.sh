@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PLATFORM_ID="macos-arm64"
+EXPECTED_TARGET="aarch64-apple-darwin"
+RUN_DIR=""
+HAP_BIN="${IGNITE_BUNDLE_HAP_BIN:-hap}"
+CJC_BIN="${IGNITE_BUNDLE_CJC_BIN:-cjc}"
+GIT_BIN="${IGNITE_BUNDLE_GIT_BIN:-git}"
+ALLOW_DIRTY="${IGNITE_BUNDLE_ALLOW_DIRTY:-0}"
+OPENSSL_LIB="${IGNITE_BUNDLE_OPENSSL_LIB:-/opt/homebrew/opt/openssl@3/lib}"
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/ci/run-bundle-receipt.sh [options]
+
+Optional:
+  --platform-id <id>       Receipt label (default: macos-arm64)
+  --expected-target <id>   Exact native target (default: aarch64-apple-darwin)
+  --output-dir <path>      New, non-existing result directory
+  --openssl-lib <path>     Verified OpenSSL library directory for HapCLI child repair
+  -h, --help               Show this help
+
+The runner accepts a clean Git checkpoint, exports it to an isolated directory,
+normalizes the three known Preview Git dependencies to their center versions in
+that copy only, asks HapCLI/CJPM to validate the package, creates a source archive,
+extracts it, and builds a minimal external consumer against the extracted package.
+It does not edit cjpm.toml, upload a package, query public indexing, install a
+binary, sign an artifact, or certify another platform.
+EOF
+}
+
+fail_receipt() {
+  local status="$1"
+  local detail="$2"
+  {
+    echo "status=${status}"
+    echo "detail=${detail}"
+    echo "platform_id=${PLATFORM_ID}"
+    echo "target=${EXPECTED_TARGET}"
+  } >"${RUN_DIR}/result.txt"
+  echo "FAILED" >"${RUN_DIR}/FAILED"
+  echo "[bundle-receipt] FAILED: ${detail}; result: ${RUN_DIR}" >&2
+  exit 1
+}
+
+checksum_file() {
+  local path="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "${path}"
+  else
+    shasum -a 256 "${path}"
+  fi
+}
+
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --platform-id) [[ "$#" -ge 2 ]] || exit 2; PLATFORM_ID="$2"; shift 2 ;;
+    --expected-target) [[ "$#" -ge 2 ]] || exit 2; EXPECTED_TARGET="$2"; shift 2 ;;
+    --output-dir) [[ "$#" -ge 2 ]] || exit 2; RUN_DIR="$2"; shift 2 ;;
+    --openssl-lib) [[ "$#" -ge 2 ]] || exit 2; OPENSSL_LIB="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "[bundle-receipt] unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+[[ "${PLATFORM_ID}" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "[bundle-receipt] invalid platform id" >&2; exit 2; }
+[[ "${EXPECTED_TARGET}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "[bundle-receipt] invalid target" >&2; exit 2; }
+[[ "${PLATFORM_ID}" == "macos-arm64" && "${EXPECTED_TARGET}" == "aarch64-apple-darwin" ]] || {
+  echo "[bundle-receipt] this receipt currently accepts only macos-arm64 / aarch64-apple-darwin" >&2
+  exit 2
+}
+[[ "${ALLOW_DIRTY}" == "0" || "${ALLOW_DIRTY}" == "1" ]] || { echo "[bundle-receipt] IGNITE_BUNDLE_ALLOW_DIRTY must be 0 or 1" >&2; exit 2; }
+command -v "${HAP_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] HapCLI is unavailable: ${HAP_BIN}" >&2; exit 2; }
+command -v "${CJC_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] cjc is unavailable: ${CJC_BIN}" >&2; exit 2; }
+command -v "${GIT_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] git is unavailable: ${GIT_BIN}" >&2; exit 2; }
+[[ -d "${OPENSSL_LIB}" || "${ALLOW_DIRTY}" == "1" ]] || { echo "[bundle-receipt] OpenSSL library directory is unavailable: ${OPENSSL_LIB}" >&2; exit 2; }
+
+GIT_ROOT="$(${GIT_BIN} -C "${ROOT}" rev-parse --show-toplevel 2>/dev/null || true)"
+[[ "${GIT_ROOT}" == "${ROOT}" ]] || { echo "[bundle-receipt] repository root mismatch" >&2; exit 2; }
+GIT_STATUS="$(${GIT_BIN} -C "${ROOT}" status --porcelain --untracked-files=all 2>&1)"
+if [[ -n "${GIT_STATUS}" && "${ALLOW_DIRTY}" != "1" ]]; then
+  echo "[bundle-receipt] worktree is not clean; distributable receipts require one exact checkpoint" >&2
+  exit 2
+fi
+if [[ "${ALLOW_DIRTY}" == "1" ]]; then
+  echo "[bundle-receipt] dirty mode is self-test-only and cannot emit an accepted receipt" >&2
+fi
+
+CJC_VERSION="$(${CJC_BIN} -v 2>&1)"
+ACTUAL_TARGET="$(printf '%s\n' "${CJC_VERSION}" | sed -n 's/^Target:[[:space:]]*//p' | head -n 1)"
+[[ "${ACTUAL_TARGET}" == "${EXPECTED_TARGET}" ]] || {
+  echo "[bundle-receipt] compiler target mismatch: expected=${EXPECTED_TARGET} actual=${ACTUAL_TARGET:-missing}" >&2
+  exit 2
+}
+grep -Fq "[target.${EXPECTED_TARGET}]" "${ROOT}/cjpm.toml" || {
+  echo "[bundle-receipt] expected target is not declared in cjpm.toml: ${EXPECTED_TARGET}" >&2
+  exit 2
+}
+
+SHORT_SHA="$(${GIT_BIN} -C "${ROOT}" rev-parse --short=12 HEAD)"
+if [[ -z "${RUN_DIR}" ]]; then
+  RUN_DIR="/private/tmp/ignite-bundle-receipts/$(date -u +%Y%m%dT%H%M%SZ)-${PLATFORM_ID}-${SHORT_SHA}-$$"
+fi
+[[ ! -e "${RUN_DIR}" ]] || { echo "[bundle-receipt] refusing to reuse result directory: ${RUN_DIR}" >&2; exit 2; }
+mkdir -p "$(dirname "${RUN_DIR}")"
+mkdir "${RUN_DIR}"
+mkdir "${RUN_DIR}/work"
+
+SOURCE_DIR="${RUN_DIR}/work/source"
+PACKAGE_PARENT="${RUN_DIR}/work/package"
+EXTRACT_DIR="${RUN_DIR}/work/extracted"
+CONSUMER_DIR="${RUN_DIR}/work/consumer"
+mkdir "${SOURCE_DIR}" "${PACKAGE_PARENT}" "${EXTRACT_DIR}" "${CONSUMER_DIR}"
+
+{
+  echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "platform_id=${PLATFORM_ID}"
+  echo "expected_target=${EXPECTED_TARGET}"
+  echo "actual_target=${ACTUAL_TARGET}"
+  echo "git_head=$(${GIT_BIN} -C "${ROOT}" rev-parse HEAD)"
+  echo "git_branch=$(${GIT_BIN} -C "${ROOT}" branch --show-current)"
+  echo "git_dirty_allowed=${ALLOW_DIRTY}"
+  echo "openssl_lib=${OPENSSL_LIB}"
+  echo "hap_bin=${HAP_BIN}"
+  printf '%s\n' "${CJC_VERSION}"
+} >"${RUN_DIR}/environment.txt"
+
+${GIT_BIN} -C "${ROOT}" archive HEAD | tar -xf - -C "${SOURCE_DIR}"
+ARCHIVE_PIPE=("${PIPESTATUS[@]}")
+[[ "${ARCHIVE_PIPE[0]}" -eq 0 && "${ARCHIVE_PIPE[1]}" -eq 0 ]] || fail_receipt "SOURCE_EXPORT_FAIL" "git archive export failed"
+
+normalize_dependency() {
+  local name="$1"
+  local expected="$2"
+  local replacement="$3"
+  [[ "$(grep -Fxc "${expected}" "${SOURCE_DIR}/cjpm.toml")" -eq 1 ]] || fail_receipt "DEPENDENCY_NORMALIZATION_FAIL" "unexpected ${name} dependency shape"
+  sed -i.bak "s|^${expected}$|${replacement}|" "${SOURCE_DIR}/cjpm.toml"
+  rm -f "${SOURCE_DIR}/cjpm.toml.bak"
+}
+
+normalize_dependency "jinguissl" '  jinguissl = { git = "https://gitcode.com/cinyu/jinguiSSL.git" }' '  jinguissl = { version = "0.7.7" }'
+normalize_dependency "seajson" '  seajson = { git = "https://gitcode.com/CjKu/SeaJson.git" }' '  seajson = { version = "1.5.1" }'
+normalize_dependency "lisi" '  lisi = { git = "https://gitcode.com/cinyu/lisi.git", branch = "lio-j002-provider-contract-v1" }' '  lisi = { version = "0.1.14" }'
+
+echo "[bundle-receipt] validating isolated center-shaped package"
+(
+  cd "${SOURCE_DIR}"
+  "${HAP_BIN}" bundle --project "${SOURCE_DIR}" --skip-lint --env-fix --openssl-lib "${OPENSSL_LIB}"
+) >"${RUN_DIR}/bundle.log" 2>&1
+BUNDLE_EXIT="$?"
+[[ "${BUNDLE_EXIT}" -eq 0 ]] || fail_receipt "BUNDLE_VALIDATION_FAIL" "HapCLI/CJPM bundle validation failed"
+
+VERSION="$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${SOURCE_DIR}/cjpm.toml" | head -n 1)"
+[[ -n "${VERSION}" ]] || fail_receipt "SOURCE_ARCHIVE_FAIL" "package version is missing"
+PACKAGE_NAME="ignite-${VERSION}"
+PACKAGE_DIR="${PACKAGE_PARENT}/${PACKAGE_NAME}"
+mkdir "${PACKAGE_DIR}"
+
+sed -n '/^[[:space:]]*exclude[[:space:]]*=[[:space:]]*\[/,/^[[:space:]]*\]/s/^[[:space:]]*"\([^"]*\)".*/\1/p' \
+  "${SOURCE_DIR}/cjpm.toml" >"${RUN_DIR}/exclude-paths.txt"
+(
+  cd "${SOURCE_DIR}"
+  tar -cf - -X "${RUN_DIR}/exclude-paths.txt" cjpm.toml README.md LICENSE src
+) | tar -xf - -C "${PACKAGE_DIR}"
+PACKAGE_PIPE=("${PIPESTATUS[@]}")
+[[ "${PACKAGE_PIPE[0]}" -eq 0 && "${PACKAGE_PIPE[1]}" -eq 0 ]] || fail_receipt "SOURCE_ARCHIVE_FAIL" "package include/exclude projection failed"
+
+ARTIFACT="${RUN_DIR}/${PACKAGE_NAME}-source.tar.gz"
+tar -czf "${ARTIFACT}" -C "${PACKAGE_PARENT}" "${PACKAGE_NAME}" || fail_receipt "SOURCE_ARCHIVE_FAIL" "tarball creation failed"
+tar -tzf "${ARTIFACT}" >"${RUN_DIR}/archive-members.txt" || fail_receipt "SOURCE_ARCHIVE_FAIL" "tarball listing failed"
+if grep -E '/(\.git|_helper|\.hapData|target|testdata|manual|scripts)(/|$)|/cjpm\.lock$|_test\.cj$|_internal_test\.cj$' "${RUN_DIR}/archive-members.txt" >/dev/null; then
+  fail_receipt "SOURCE_ARCHIVE_POLICY_FAIL" "forbidden internal, helper, target, or test residue entered the archive"
+fi
+checksum_file "${ARTIFACT}" >"${RUN_DIR}/artifact.sha256" || fail_receipt "SOURCE_ARCHIVE_FAIL" "artifact checksum failed"
+
+tar -xzf "${ARTIFACT}" -C "${EXTRACT_DIR}" || fail_receipt "CONSUMER_EXTRACT_FAIL" "artifact extraction failed"
+EXTRACTED_PACKAGE="${EXTRACT_DIR}/${PACKAGE_NAME}"
+[[ -f "${EXTRACTED_PACKAGE}/cjpm.toml" && -d "${EXTRACTED_PACKAGE}/src" ]] || fail_receipt "CONSUMER_EXTRACT_FAIL" "extracted package shape is incomplete"
+
+mkdir "${CONSUMER_DIR}/src"
+{
+  echo '[package]'
+  echo '  cjc-version = "1.0.0"'
+  echo '  name = "ignite_bundle_consumer"'
+  echo '  version = "0.1.0"'
+  echo '  output-type = "executable"'
+  echo '  src-dir = "src"'
+  echo
+  echo '[dependencies]'
+  printf '  ignite = { path = "%s" }\n' "${EXTRACTED_PACKAGE}"
+  echo
+  printf '[target.%s]\n' "${EXPECTED_TARGET}"
+  printf '  [target.%s.bin-dependencies]\n' "${EXPECTED_TARGET}"
+  echo '    path-option = ["${CANGJIE_STDX_PATH}/cj_stdx_darwin_aarch64_llvm/static/stdx"]'
+} >"${CONSUMER_DIR}/cjpm.toml"
+{
+  echo 'package ignite_bundle_consumer'
+  echo
+  echo 'import ignite.*'
+  echo
+  echo 'main(): Unit {'
+  echo '    let app = App()'
+  echo '    app.get("/", { ctx =>'
+  echo '        ctx.json(#"{"message":"bundle-consumer-ok"}"#)'
+  echo '    })'
+  echo '    println("ignite-bundle-consumer-ok")'
+  echo '}'
+} >"${CONSUMER_DIR}/src/main.cj"
+
+echo "[bundle-receipt] building isolated external consumer"
+(
+  cd "${CONSUMER_DIR}"
+  "${HAP_BIN}" build --project "${CONSUMER_DIR}" --env-fix --openssl-lib "${OPENSSL_LIB}"
+) >"${RUN_DIR}/consumer-build.log" 2>&1
+CONSUMER_EXIT="$?"
+[[ "${CONSUMER_EXIT}" -eq 0 ]] || fail_receipt "CONSUMER_BUILD_FAIL" "external consumer build failed"
+
+if [[ "${ALLOW_DIRTY}" == "1" ]]; then
+  STATUS="BUNDLE_SELFTEST_PASS"
+  MARKER="SELFTEST_COMPLETE"
+else
+  STATUS="BUNDLE_ACCEPTANCE_PASS"
+  MARKER="COMPLETE"
+fi
+{
+  echo "finished_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "status=${STATUS}"
+  echo "platform_id=${PLATFORM_ID}"
+  echo "target=${EXPECTED_TARGET}"
+  echo "git_head=$(${GIT_BIN} -C "${ROOT}" rev-parse HEAD)"
+  echo "bundle_validation=PASS"
+  echo "source_archive=PASS"
+  echo "external_consumer_build=PASS"
+  echo "artifact=${ARTIFACT}"
+  echo "center_upload=NOT_EXECUTED"
+  echo "public_index=NOT_QUERIED"
+  echo "install_sign_device=NOT_EXECUTED"
+} >"${RUN_DIR}/result.txt"
+
+{
+  checksum_file "${RUN_DIR}/environment.txt"
+  checksum_file "${RUN_DIR}/bundle.log"
+  checksum_file "${RUN_DIR}/archive-members.txt"
+  checksum_file "${RUN_DIR}/artifact.sha256"
+  checksum_file "${RUN_DIR}/consumer-build.log"
+  checksum_file "${RUN_DIR}/result.txt"
+} >"${RUN_DIR}/checksums.sha256" || fail_receipt "RECEIPT_INTEGRITY_FAIL" "receipt checksum generation failed"
+
+echo "${MARKER}" >"${RUN_DIR}/${MARKER}"
+echo "[bundle-receipt] ${MARKER}; result: ${RUN_DIR}"
