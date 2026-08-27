@@ -5,6 +5,7 @@
 
 ### v0.8.17 `Ignite Preview`
 
+- `=文档` 三语平台矩阵改为按本机验证、发布基线、target 已声明/待回执和未声明分级；移除无当前证据的统一绿色状态与 OpenHarmony x86_64 认证说法，并明确 target 不等于 build/test/package/install/device 通过
 - `=文档` 三语 README 补齐 0.8.16 能力边界，Manual 新增 Native H1 100/417、typed request admission 与 ClientResponse 自有响应头兼容说明
 - `=文档` 样例索引按入门、进阶与维护验证分层；middleware、dualport、Native H2 interop、proxy、Brotli、Zstd 六个目录补齐独立 README，所有样例目录都有公开角色说明
 - `=文档` docs-web 从占位说明收口为可审计的 route/source 映射；公开文档与脚本移除工作树、内部角色和内部流程词汇

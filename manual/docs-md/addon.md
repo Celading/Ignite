@@ -25,23 +25,24 @@ ignite/
 
 ## 支持平台矩阵
 
-当前公开支持矩阵如下：
+当前公开矩阵按实际证据分级。`cjpm.toml` 声明 target 只表示项目知道
+如何描述该目标，不自动证明构建、测试、打包、安装或设备认证。
 
-| 系统 / 平台 | 架构 / 机型线 | 状态 | 说明 |
+| 系统 / 平台 | 架构 / target | 当前证据 | 边界 |
 |:---|:---|:---:|:---|
-| macOS | aarch64 (Apple Silicon) | ✅ | 默认开发主线之一 |
-| macOS | x86_64 (Intel) | ✅ | 已覆盖 |
-| Linux | x86_64 | ✅ | 通用 GNU/Linux |
-| Linux | aarch64 | ✅ | 通用 GNU/Linux |
-| EulerOS | Taishan | ✅ | 与通用 Linux ARM 线分开记录 |
-| EulerOS | x86_64 | ✅ | 发行版环境单列 |
-| Windows | x86_64 | ✅ | 默认 Windows 兼容线 |
-| OpenHarmony | aarch64 | ✅ | OHOS 公开适配线 |
-| OpenHarmony | x86_64 | ✅ | 已通过认证 |
-| HarmonyOS | arm64 | ✅ | 终端 / 设备侧部署线 |
-| LoongArch | LoongArch64 | 规划中 | 后续平台扩展预留 |
+| macOS | aarch64 / `aarch64-apple-darwin` | 本机已验证 | 当前开发主机可 build/test；不代表安装包认证 |
+| macOS | x86_64 / `x86_64-apple-darwin` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test/install 回执 |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
+| EulerOS | Taishan / x86_64 | 发行版回执待补 | 复用 GNU/Linux target，不等于已做发行版认证 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；无 install 回执 |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、build/test 与设备侧回执 |
+| OpenHarmony | x86_64 | 当前未声明 target | 无当前通过声明 |
+| HarmonyOS | arm64 应用集成 | 打包/设备回执待补 | Ignite 是库；不宣称已生成、签名、安装或启动 HAP/HSP/HAR |
+| LoongArch | LoongArch64 | 规划中 | 当前无 target 与构建回执 |
 
-这里展示的是当前已经明确公开的支持面，后续平台扩展会继续往这里补。
+“待回执”只表示当前证据尚未闭合，不代表该平台被永久排除。后续平台
+扩展必须补齐与声明强度相匹配的 build、test、package/install 和环境回执。
 
 ## 文档入口说明
 

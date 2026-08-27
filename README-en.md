@@ -869,21 +869,27 @@ ignite/
 
 ## Supported platforms
 
-| OS / Platform | Arch / Line | Status | Notes |
-|:---|:---|:---:|:---|
-| macOS | aarch64 (Apple Silicon) | ✅ | Primary development line |
-| macOS | x86_64 (Intel) | ✅ | Supported |
-| Linux | x86_64 | ✅ | Generic GNU/Linux line |
-| Linux | aarch64 | ✅ | Generic GNU/Linux line |
-| EulerOS | Taishan | ✅ | Tracked separately from the generic Linux ARM line |
-| EulerOS | x86_64 | ✅ | Distro-specific line |
-| Windows | x86_64 | ✅ | Default Windows compatibility line |
-| OpenHarmony | aarch64 | ✅ | Public OHOS compatibility line |
-| OpenHarmony | x86_64 | ✅ | Certified |
-| HarmonyOS | arm64 | ✅ | Device-side deployment line |
-| LoongArch | LoongArch64 | Planned | Reserved for future platform expansion |
+The status below describes evidence currently held by this repository. A target
+entry in `cjpm.toml` is not by itself build, test, package, install, or device
+certification.
 
-> Note: `cjpm.toml` records the default in-repo build targets; this matrix also keeps project validation and certification lines.
+| OS / Platform | Architecture / target | Current evidence | Boundary |
+|:---|:---|:---:|:---|
+| macOS | aarch64 / `aarch64-apple-darwin` | Verified on the current host | Current development host builds/tests; no installer certification claim |
+| macOS | x86_64 / `x86_64-apple-darwin` | Target declared; receipt pending | Matching stdx/runtime assets are absent on the current host |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 release baseline built | Current IG0900 source still needs native Linux build/test/install receipts |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | Target declared; receipt pending | Matching stdx/runtime assets are absent on the current host |
+| EulerOS | Taishan / x86_64 | Distribution receipt pending | Reuses GNU/Linux targets; this is not distribution certification |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Target declared; receipt pending | Matching assets and install receipt are absent on the current host |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | Target declared; receipt pending | Requires OHOS SDK/sysroot, build/test, and device receipts |
+| OpenHarmony | x86_64 | No current target declaration | No certification claim |
+| HarmonyOS | arm64 application integration | Package/device receipt pending | Ignite is a library; no HAP/HSP/HAR generation, signing, install, or launch claim |
+| LoongArch | LoongArch64 | Planned | No current target or build receipt |
+
+“Receipt pending” does not mean the platform cannot be supported; it means the
+repository cannot currently describe it as verified. Platform acceptance needs
+evidence proportional to the claim, including build, test, package/install,
+and environment details.
 
 ## Showcase (叶燧星火)
 

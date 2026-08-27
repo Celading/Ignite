@@ -243,16 +243,24 @@ ignite/
 
 ## 支持平台
 
-| 系统 / 平台 | 架构 / 机型线 | 状态 | 说明 |
+这里的状态描述当前仓库实际持有的证据，不把 `cjpm.toml` 中存在 target
+等同于构建、测试、打包、安装或设备认证。
+
+| 系统 / 平台 | 架构 / target | 当前证据 | 边界 |
 |:---|:---|:---:|:---|
-| macOS | aarch64 (Apple Silicon) | ✅ | 默认开发主线之一 |
-| macOS | x86_64 (Intel) | ✅ | 已覆盖 |
-| Linux | x86_64/aarch64 | ✅ | 通用 GNU/Linux |
-| EulerOS | Taishan/x86_64 | ✅ | 与通用 Linux |
-| Windows | x86_64 | ✅ | 默认 Windows 兼容线 |
-| OpenHarmony | aarch64/x86_64 | ✅ | OHOS 公开适配线 |
-| HarmonyOS | arm64 | ✅ | 终端 / 设备侧部署线 |
-| LoongArch | LoongArch64 | 规划中 | 后续平台扩展预留 |
+| macOS | aarch64 / `aarch64-apple-darwin` | 本机已验证 | 当前开发主机可 build/test；不代表安装包认证 |
+| macOS | x86_64 / `x86_64-apple-darwin` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test/install 回执 |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
+| EulerOS | Taishan / x86_64 | 发行版回执待补 | 复用 GNU/Linux target，不等于已做发行版认证 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；无 install 回执 |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、build/test 与设备侧回执 |
+| OpenHarmony | x86_64 | 当前未声明 target | 无当前通过声明 |
+| HarmonyOS | arm64 应用集成 | 打包/设备回执待补 | Ignite 是库；不宣称已生成、签名、安装或启动 HAP/HSP/HAR |
+| LoongArch | LoongArch64 | 规划中 | 当前无 target 与构建回执 |
+
+“待回执”不等于“不可能支持”，只表示当前仓库还不能把它写成已验证。
+跨平台验收至少应分别保留 build、test、package/install 与运行环境信息。
 
 ## Ignite生态
 
@@ -298,7 +306,7 @@ hap doctor stdx --project . --target aarch64-apple-darwin
 hap build --project . --target aarch64-apple-darwin
 ```
 
-Linux、Windows 与 OpenHarmony 可将 target 换为 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`x86_64-w64-mingw32` 或 `aarch64-linux-ohos`。HapCLI 当前仍是 Preview 工具，入口见 [cli.hap.pub](https://cli.hap.pub)；它负责环境诊断与构建编排，不表示 Ignite 已经脱离 stdx。
+Linux、Windows 与 OpenHarmony 可将 target 换为 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`x86_64-w64-mingw32` 或 `aarch64-linux-ohos`。这些命令只有在对应 SDK、stdx、runtime 和平台 sysroot 齐备时才构成有效构建尝试；target 存在本身不是平台通过。HapCLI 当前仍是 Preview 工具，入口见 [cli.hap.pub](https://cli.hap.pub)；它负责环境诊断与构建编排，不表示 Ignite 已经脱离 stdx，也不代替 package/install/device 回执。
 
 ## 许可证
 
