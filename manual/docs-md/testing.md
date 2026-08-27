@@ -66,14 +66,18 @@ checkpoint 继续运行一键源码包验收：
 这个入口不会改写仓内 `cjpm.toml`。它先用 `git archive` 导出精确提交，
 只在隔离副本中把 `jinguissl 0.7.7`、`seajson 1.5.1`、`lisi 0.1.14`
 切成中心仓依赖，再由 HapCLI 执行 CJPM bundle 校验和子进程级 OpenSSL
-环境修复。校验通过后，入口按 manifest 的 `include/exclude` 生成源码
-tarball、检查内部/helper/target/test 残留、写入 SHA-256，最后解包并从
-独立最小项目通过 path dependency 构建一个 `App()` 消费者。
+环境修复。校验通过后，入口按源码归档策略保留 `src` 的非测试实现，剔除
+`src/tests`、`*_test.cj` 和 `*_internal_test.cj`，再检查
+helper/target/test 残留、写入 SHA-256，最后解包并从独立最小项目通过
+path dependency 构建一个 `App()` 消费者。非测试实现优先保证源码依赖
+闭包；不能把中心 bundle manifest 中仍待审计的非测试排除规则原样套到
+源码 tarball，否则可能得到 CJPM 校验通过但消费者无法编译的归档。
 
 `COMPLETE` 只证明该提交在当前 macOS arm64 主机上通过包校验、受控源码
 归档和解包后外部消费者构建；它不表示执行了中心仓上传、公开索引查询、
-安装、签名、设备启动或其他平台认证。HapCLI 必须可用；OpenSSL 不在
-默认 Homebrew stable 路径时可传 `--openssl-lib <path>`。
+中心 manifest 依赖闭包、安装、签名、设备启动或其他平台认证。HapCLI
+必须可用；OpenSSL 不在默认 Homebrew stable 路径时可传
+`--openssl-lib <path>`。
 
 默认遇到首次失败就停止，不做隐式重试。需要观察偶发失败时，可以显式增加 clean-target 尝试并继续采样：
 

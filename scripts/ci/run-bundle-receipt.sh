@@ -24,8 +24,10 @@ Optional:
 
 The runner accepts a clean Git checkpoint, exports it to an isolated directory,
 normalizes the three known Preview Git dependencies to their center versions in
-that copy only, asks HapCLI/CJPM to validate the package, creates a source archive,
-extracts it, and builds a minimal external consumer against the extracted package.
+that copy only, asks HapCLI/CJPM to validate the package, creates a test-free source
+archive, extracts it, and builds a minimal external consumer against the extracted
+package. The source archive retains non-test implementation files even when a
+center-bundle exclude currently names them, because source dependency closure wins.
 It does not edit cjpm.toml, upload a package, query public indexing, install a
 binary, sign an artifact, or certify another platform.
 EOF
@@ -158,8 +160,13 @@ PACKAGE_NAME="ignite-${VERSION}"
 PACKAGE_DIR="${PACKAGE_PARENT}/${PACKAGE_NAME}"
 mkdir "${PACKAGE_DIR}"
 
-sed -n '/^[[:space:]]*exclude[[:space:]]*=[[:space:]]*\[/,/^[[:space:]]*\]/s/^[[:space:]]*"\([^"]*\)".*/\1/p' \
-  "${SOURCE_DIR}/cjpm.toml" >"${RUN_DIR}/exclude-paths.txt"
+{
+  echo "src/tests"
+  (
+    cd "${SOURCE_DIR}"
+    find src -type f \( -name '*_test.cj' -o -name '*_internal_test.cj' \) -print
+  )
+} | sort -u >"${RUN_DIR}/exclude-paths.txt"
 (
   cd "${SOURCE_DIR}"
   tar -cf - -X "${RUN_DIR}/exclude-paths.txt" cjpm.toml README.md LICENSE src
@@ -234,6 +241,7 @@ fi
   echo "source_archive=PASS"
   echo "external_consumer_build=PASS"
   echo "artifact=${ARTIFACT}"
+  echo "center_manifest_dependency_closure=NOT_PROVEN"
   echo "center_upload=NOT_EXECUTED"
   echo "public_index=NOT_QUERIED"
   echo "install_sign_device=NOT_EXECUTED"
