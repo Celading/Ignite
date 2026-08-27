@@ -4,8 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER="${ROOT}/scripts/ci/run-platform-receipt.sh"
 SELFTEST_ROOT="$(mktemp -d /private/tmp/ignite-platform-receipt-selftest.XXXXXX)"
+DIRTY_SENTINEL="${ROOT}/.ignite-platform-receipt-selftest-dirty.$$"
 
 cleanup() {
+  if [[ "${DIRTY_SENTINEL}" == "${ROOT}"/.ignite-platform-receipt-selftest-dirty.* ]]; then
+    rm -f "${DIRTY_SENTINEL}"
+  fi
   if [[ "${SELFTEST_ROOT}" == /private/tmp/ignite-platform-receipt-selftest.* ]]; then
     rm -rf "${SELFTEST_ROOT}"
   fi
@@ -49,6 +53,10 @@ chmod +x "${MOCK_TIERED}"
 
 "${RUNNER}" --help >/dev/null
 
+# The dirty-tree gate must be deterministic on a committed checkout. Relying
+# on the implementation patch itself being dirty makes the self-test turn
+# green before commit and red after commit.
+: >"${DIRTY_SENTINEL}"
 set +e
 IGNITE_PLATFORM_CJC_BIN="${MOCK_CJC}" \
 IGNITE_PLATFORM_TIERED_RUNNER="${MOCK_TIERED}" \
