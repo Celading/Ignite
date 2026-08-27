@@ -890,12 +890,23 @@ public class App {
 
     public func shutdown(): Unit {
         stopNetworkMonitor()
+        var firstHookFailure: ?Exception = None
         try {
             if (let Some(provider) <- (_engine as ServerEngineStopAcceptingProvider)) {
                 provider.stopAccepting()
             }
             for (hook in _shutdownHooks) {
-                hook()
+                try {
+                    hook()
+                } catch (e: Exception) {
+                    match (firstHookFailure) {
+                        case None => firstHookFailure = Some(e)
+                        case Some(_) => ()
+                    }
+                }
+            }
+            if (let Some(failure) <- firstHookFailure) {
+                throw failure
             }
         } finally {
             _engine.shutdown()

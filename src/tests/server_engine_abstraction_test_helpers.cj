@@ -49,6 +49,7 @@ class SpyServerEngine <: ServerEngine {
     var lastPort: UInt16 = 0
     var lastEnableTlsPrecheck: Bool = true
     var lastTransportTouchpoint: ?ServerTransportTouchpoint = None
+    var shutdownFailureMessage: String = ""
 
     public override func listen(
         option: ServerEngineListenOption,
@@ -70,6 +71,9 @@ class SpyServerEngine <: ServerEngine {
 
     public override func shutdown(): Unit {
         shutdownCalled = true
+        if (shutdownFailureMessage.size > 0) {
+            throw Exception(shutdownFailureMessage)
+        }
     }
 }
 

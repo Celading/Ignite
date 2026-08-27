@@ -1491,22 +1491,67 @@ public class ServerEngineAbstractionTestSuite {
     }
 
     @TestCase
-    public func testAppShutdownStillClosesEngineWhenHookFails(): Unit {
+    public func testAppShutdownRunsRemainingHooksAndClosesEngineWhenHookFails(): Unit {
         let app = App(config: Config(enableTlsPrecheck: false))
         let engine = SpyServerEngine()
+        let hookOrder = ArrayList<String>()
         app.serverEngine(engine)
         app.onShutdown({ =>
-            throw Exception("expected shutdown hook failure")
+            hookOrder.add("first")
+            throw Exception("expected first shutdown hook failure")
+        })
+        app.onShutdown({ =>
+            hookOrder.add("second")
+            throw Exception("unexpected second shutdown hook failure")
+        })
+        app.onShutdown({ =>
+            hookOrder.add("third")
         })
 
         var hookFailureObserved = false
         try {
             app.shutdown()
         } catch (e: Exception) {
-            hookFailureObserved = contains(e.message, "expected shutdown hook failure")
+            hookFailureObserved = contains(
+                e.message,
+                "expected first shutdown hook failure"
+            )
         }
 
         @Assert(hookFailureObserved, true)
+        @Assert(hookOrder.size, 3)
+        @Assert(hookOrder[0], "first")
+        @Assert(hookOrder[1], "second")
+        @Assert(hookOrder[2], "third")
+        @Assert(engine.shutdownCalled, true)
+    }
+
+    @TestCase
+    public func testAppShutdownEngineFailureOutranksRetainedHookFailure(): Unit {
+        let app = App(config: Config(enableTlsPrecheck: false))
+        let engine = SpyServerEngine()
+        engine.shutdownFailureMessage = "expected engine shutdown failure"
+        app.serverEngine(engine)
+        let laterHookRuns = AtomicInt64(0)
+        app.onShutdown({ =>
+            throw Exception("expected retained hook failure")
+        })
+        app.onShutdown({ =>
+            let _ = laterHookRuns.fetchAdd(1)
+        })
+
+        var engineFailureObserved = false
+        try {
+            app.shutdown()
+        } catch (e: Exception) {
+            engineFailureObserved = contains(
+                e.message,
+                "expected engine shutdown failure"
+            )
+        }
+
+        @Assert(laterHookRuns.load(), Int64(1))
+        @Assert(engineFailureObserved, true)
         @Assert(engine.shutdownCalled, true)
     }
 
