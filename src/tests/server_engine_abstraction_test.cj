@@ -321,6 +321,81 @@ public class ServerEngineAbstractionTestSuite {
     }
 
     @TestCase
+    public func testAppShutdownStopsNativeH1AcceptBeforeBlockingHook(): Unit {
+        let hookEntered = AtomicInt64(0)
+        let releaseHook = AtomicInt64(0)
+        let laterHandlerRuns = AtomicInt64(0)
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.onShutdown({ =>
+            let _ = hookEntered.fetchAdd(1)
+            while (releaseHook.load() == 0) {
+                sleep(Duration.millisecond * 5)
+            }
+        })
+        app.get("/native-h1-prehook-stop-accept", { ctx =>
+            let _ = laterHandlerRuns.fetchAdd(1)
+            let _ = ctx.sendString("must-not-run")
+        })
+        let engine = SocketServerEngineShell(selectionLabel: "default-cleartext")
+        app.serverEngine(engine)
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let serverFuture = spawn {
+            app.listen("127.0.0.1", port)
+        }
+        var shutdownFuture: ?Future<Unit> = None
+        try {
+            waitForShellReady(app, port)
+            let stopping = spawn { app.shutdown() }
+            shutdownFuture = Some(stopping)
+
+            var attempts: Int64 = 0
+            while (hookEntered.load() == 0 && attempts < 100) {
+                sleep(Duration.millisecond * 5)
+                attempts += 1
+            }
+            @Assert(hookEntered.load(), Int64(1))
+
+            try {
+                let _ = runSocketServerEngineShellClient(
+                    "127.0.0.1",
+                    port,
+                    (
+                        "GET /native-h1-prehook-stop-accept HTTP/1.1\r\n" +
+                        "Host: localhost\r\nConnection: close\r\n\r\n"
+                    )
+                )
+            } catch (_: Exception) {}
+            sleep(Duration.millisecond * 20)
+            @Assert(laterHandlerRuns.load(), Int64(0))
+
+            let _ = releaseHook.fetchAdd(1)
+            stopping.get(Duration.second * 2)
+            let _ = serverFuture.get(Duration.second * 2)
+            @Assert(
+                engine.runtimeCounterSnapshot().activeConnections,
+                Int64(0)
+            )
+        } finally {
+            if (releaseHook.load() == 0) {
+                let _ = releaseHook.fetchAdd(1)
+            }
+            app.shutdown()
+            if (let Some(stopping) <- shutdownFuture) {
+                try {
+                    stopping.get(Duration.second)
+                } catch (_: Exception) {
+                    stopping.cancel()
+                }
+            }
+            try {
+                let _ = serverFuture.get(Duration.second)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
+        }
+    }
+
+    @TestCase
     public func testSocketServerEngineShellShutdownDrainsStartedNativeH1Request(): Unit {
         let handlerStarted = AtomicInt64(0)
         let releaseHandler = AtomicInt64(0)
@@ -1413,6 +1488,26 @@ public class ServerEngineAbstractionTestSuite {
                 @Assert(touchpoint.providerId, "-")
             case None => @Fail("expected app transport touchpoint snapshot")
         }
+    }
+
+    @TestCase
+    public func testAppShutdownStillClosesEngineWhenHookFails(): Unit {
+        let app = App(config: Config(enableTlsPrecheck: false))
+        let engine = SpyServerEngine()
+        app.serverEngine(engine)
+        app.onShutdown({ =>
+            throw Exception("expected shutdown hook failure")
+        })
+
+        var hookFailureObserved = false
+        try {
+            app.shutdown()
+        } catch (e: Exception) {
+            hookFailureObserved = contains(e.message, "expected shutdown hook failure")
+        }
+
+        @Assert(hookFailureObserved, true)
+        @Assert(engine.shutdownCalled, true)
     }
 
     @TestCase

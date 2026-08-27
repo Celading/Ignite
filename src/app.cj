@@ -890,10 +890,16 @@ public class App {
 
     public func shutdown(): Unit {
         stopNetworkMonitor()
-        for (hook in _shutdownHooks) {
-            hook()
+        try {
+            if (let Some(provider) <- (_engine as ServerEngineStopAcceptingProvider)) {
+                provider.stopAccepting()
+            }
+            for (hook in _shutdownHooks) {
+                hook()
+            }
+        } finally {
+            _engine.shutdown()
         }
-        _engine.shutdown()
     }
 
     // ── Internal ──

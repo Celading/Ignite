@@ -5,6 +5,7 @@ import ignite.{
     ServerEngine,
     ServerEngineListenOption,
     ServerEngineReadySignal,
+    ServerEngineStopAcceptingProvider,
     ServerEngineTransportTouchpointOverride,
     ServerTransportTouchpoint,
     SocketServerEngineShellRuntimeControl
@@ -19,7 +20,8 @@ public class NativeH2ServerEngineException <: Exception {
 
 /// Experimental cleartext prior-knowledge HTTP/2 server for App.listen().
 public class NativeH2ServerEngine <:
-    ServerEngine & ServerEngineTransportTouchpointOverride {
+    ServerEngine & ServerEngineTransportTouchpointOverride &
+    ServerEngineStopAcceptingProvider {
     let control = SocketServerEngineShellRuntimeControl()
     let connectionControl = NativeH2ConnectionControl()
 
@@ -79,16 +81,23 @@ public class NativeH2ServerEngine <:
         }
     }
 
+    public override func stopAccepting(): Unit {
+        control.requestStopAccepting(
+            deferAcceptedConnectionShutdown: true
+        )
+    }
+
     public override func shutdown(): Unit {
         let timeout = Duration.second * 5
+        stopAccepting()
         connectionControl.requestDrain(timeout: timeout)
-        control.requestShutdown()
         if (!connectionControl.awaitDrained(timeout: timeout)) {
             connectionControl.requestClose()
             let _ = connectionControl.awaitDrained(
                 timeout: Duration.millisecond * 100
             )
         }
+        control.requestShutdown()
     }
 }
 

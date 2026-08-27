@@ -2264,6 +2264,14 @@ public interface ServerEngine {
     func shutdown(): Unit
 }
 
+/// Optional phased-shutdown capability. Engines that implement this contract
+/// can stop accepting new connections before App runs user shutdown hooks.
+/// Full request/connection drain and resource settlement remain owned by
+/// ServerEngine.shutdown().
+public interface ServerEngineStopAcceptingProvider {
+    func stopAccepting(): Unit
+}
+
 public interface ServerEngineTransportTouchpointOverride {
     func overrideTransportTouchpoint(
         addr: String,
@@ -3468,7 +3476,9 @@ public class AppTlsDefaultSelectionMutationGate {
     }
 }
 
-public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouchpointOverride & ServerRuntimeObservabilityProvider {
+public class SocketServerEngineShell <:
+    ServerEngine & ServerEngineTransportTouchpointOverride &
+    ServerRuntimeObservabilityProvider & ServerEngineStopAcceptingProvider {
     let _runtimeControl = SocketServerEngineShellRuntimeControl()
     let _selectionLabel: String
     let _tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook
@@ -3639,10 +3649,14 @@ public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouc
         _runtimeControl.runtimeCounterSnapshot()
     }
 
-    public override func shutdown(): Unit {
+    public override func stopAccepting(): Unit {
         _runtimeControl.requestStopAccepting(
             deferAcceptedConnectionShutdown: true
         )
+    }
+
+    public override func shutdown(): Unit {
+        stopAccepting()
         try {
             if (let Some(drain) <- _acceptedConnectionShutdownDrainHook) {
                 drain()

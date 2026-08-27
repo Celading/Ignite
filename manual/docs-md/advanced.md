@@ -268,8 +268,15 @@ app.onShutdown({
 - `onError` 负责统一错误语义
 - `onShutdown` 负责资源释放与退出前清理
 
-Native socket engine 的 `shutdown()` 会先停止新连接。明文 Native H1 与显式实验
-Native TLS H1 会给已经开始的 request turn 最多 5 秒完成当前响应；TLS H1 使用同一套
+调用 `app.shutdown()` 时，支持分阶段关闭的内置 Native engine 会在执行
+`onShutdown` hook **之前**先关闭 listener、停止接收新连接。hook 执行完成后才进入完整
+的 request/connection drain；即使某个 hook 抛出异常，engine 的完整 `shutdown()` 仍会
+在 `finally` 中执行，原 hook 异常则继续向调用方传播。这样，耗时或失败的资源清理不会
+让实例继续接收新流量，也不会跳过底层连接结算。
+
+当前实现该分阶段能力的是明文 Native H1、显式实验 Native TLS H1/H2 socket shell，
+以及显式 cleartext Native H2 engine。明文 Native H1 与显式实验 Native TLS H1 会给
+已经开始的 request turn 最多 5 秒完成当前响应；TLS H1 使用同一套
 请求计数与结算语义，不会因为连接已加密就跳过当前 turn 的等待。尚未提交响应头时会
 写入 `Connection: close`，响应头已经提交的 streaming turn 不能被追溯改写，但仍会在
 当前 turn 结束后关闭物理连接并拒绝下一次 keep-alive 请求。空闲连接、超时未完成的
@@ -277,6 +284,12 @@ handler 和其他残留 accepted socket 随后会被强制关闭。监听任务�
 派发 connection turn 结算，因此调用方如果需要确认监听侧已经退出，应同时等待自己的
 `app.listen(...)` 任务返回。这是 Native H1 当前请求排空，不覆盖默认 stdx HTTPS，
 不是 HTTP/2 GOAWAY 合同，也不替部署层摘流。
+
+`ServerEngineStopAcceptingProvider` 是给自定义 engine 的可选能力，不是新的强制
+`ServerEngine` 要求。未实现该接口的 stdx 或自定义 engine 仍只遵循自己的
+`shutdown()` 合同，Ignite 不会替它声明 pre-hook stop-accept。无论使用哪种 engine，
+生产部署仍应先在负载均衡或服务发现层摘流；框架内 listener 关闭不等于外部流量编排
+已经完成。
 
 低层引擎接入方可以通过 `SocketServerEngineShell` 的
 `acceptedConnectionShutdownDrainHook` 在停止 accept 与强制关闭 accepted socket

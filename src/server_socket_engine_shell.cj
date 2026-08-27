@@ -119,7 +119,7 @@ public class SocketServerEngineShellRuntimeControl {
         requestAcceptedConnectionShutdown()
     }
 
-    func requestStopAccepting(
+    public func requestStopAccepting(
         deferAcceptedConnectionShutdown!: Bool = false
     ): Unit {
         var listenerToClose: ?TcpServerSocket = None
