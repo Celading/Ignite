@@ -4,7 +4,7 @@ import stdx.net.http.{Client, HttpRequestBuilder}
 import std.collection.{ArrayList, HashMap}
 import std.convert.*
 import std.random.Random
-import std.time.MonoTime
+import std.time.{DateTime, DateTimeFormat, MonoTime}
 import std.io.InputStream
 import ignite.api2
 import ignite.security as security
@@ -749,8 +749,9 @@ public class RequestBuilder {
                 }
 
                 if (shouldRetryStatus(resp.status, retryCfg, canRetryMethod, attempt)) {
-                    let retryDelayMs = computeStatusRetryDelayMs(resp, retryCfg, attempt)
+                    let retryAfterValue = resp.header("retry-after")
                     try { resp.discard() } catch (_: Exception) {}
+                    let retryDelayMs = computeStatusRetryDelayMs(retryAfterValue, retryCfg, attempt)
                     applyRetryDelay(retryDelayMs)
                     attempt += 1
                     continue
@@ -1056,18 +1057,16 @@ public class RequestBuilder {
     }
 
     func computeStatusRetryDelayMs(
-        response: ClientResponse,
+        retryAfterValue: ?String,
         config: ClientRetryConfig,
         attempt: Int64
     ): Int64 {
         let configuredDelayMs = computeBackoffDelayMs(config, attempt)
-        let serverDelayMs = parseRetryAfterDeltaMs(response, config.maxDelayMs)
+        let serverDelayMs = match (retryAfterValue) {
+            case Some(value) => parseRetryAfterValueMs(value, config.maxDelayMs)
+            case None => 0
+        }
         if (serverDelayMs > configuredDelayMs) { serverDelayMs } else { configuredDelayMs }
-    }
-
-    func parseRetryAfterDeltaMs(response: ClientResponse, maxDelayMs: Int64): Int64 {
-        let raw = response.header("retry-after") ?? return 0
-        parseRetryAfterDeltaSecondsMs(raw, maxDelayMs)
     }
 
     func computeBackoffDelayMs(config: ClientRetryConfig, attempt: Int64): Int64 {
@@ -1166,16 +1165,44 @@ public class RequestBuilder {
 
 }
 
-func parseRetryAfterDeltaSecondsMs(raw: String, maxDelayMs: Int64): Int64 {
+func parseRetryAfterValueMs(raw: String, maxDelayMs: Int64): Int64 {
+    parseRetryAfterValueMsAt(
+        raw,
+        maxDelayMs,
+        DateTime.nowUTC().toUnixTimeStamp().toMilliseconds()
+    )
+}
+
+func parseRetryAfterValueMsAt(raw: String, maxDelayMs: Int64, nowEpochMs: Int64): Int64 {
+    if (maxDelayMs <= 0) {
+        return 0
+    }
+    let value = raw.trimAscii()
     try {
-        let seconds = Int64.parse(raw.trimAscii())
-        if (seconds < 0 || maxDelayMs <= 0) {
+        let seconds = Int64.parse(value)
+        if (seconds < 0) {
             return 0
         }
         if (seconds > maxDelayMs / 1000) {
             return maxDelayMs
         }
         let delayMs = seconds * 1000
+        return if (delayMs > maxDelayMs) { maxDelayMs } else { delayMs }
+    } catch (_: Exception) {}
+
+    // HTTP IMF-fixdate requires the literal GMT zone. Restricting the accepted
+    // form also keeps deprecated RFC850/asctime compatibility out of this seam.
+    if (!value.endsWith(" GMT")) {
+        return 0
+    }
+    try {
+        let retryAtMs = DateTime.parse(value, DateTimeFormat.RFC1123)
+            .toUnixTimeStamp()
+            .toMilliseconds()
+        if (retryAtMs <= nowEpochMs) {
+            return 0
+        }
+        let delayMs = retryAtMs - nowEpochMs
         if (delayMs > maxDelayMs) { maxDelayMs } else { delayMs }
     } catch (_: Exception) {
         0

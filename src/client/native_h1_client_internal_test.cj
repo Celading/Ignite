@@ -4,17 +4,28 @@ package ignite.client
 public class NativeH1ClientInternalTestSuite {
     @TestCase
     public func testRetryAfterDeltaSecondsAreStrictAndBounded(): Unit {
-        @Assert(parseRetryAfterDeltaSecondsMs("1", 1200), Int64(1000))
-        @Assert(parseRetryAfterDeltaSecondsMs("2", 1200), Int64(1200))
-        @Assert(parseRetryAfterDeltaSecondsMs(" 0 ", 1200), Int64(0))
-        @Assert(parseRetryAfterDeltaSecondsMs("-1", 1200), Int64(0))
-        @Assert(parseRetryAfterDeltaSecondsMs("0.5", 1200), Int64(0))
+        @Assert(parseRetryAfterValueMsAt("1", 1200, 0), Int64(1000))
+        @Assert(parseRetryAfterValueMsAt("2", 1200, 0), Int64(1200))
+        @Assert(parseRetryAfterValueMsAt(" 0 ", 1200, 0), Int64(0))
+        @Assert(parseRetryAfterValueMsAt("-1", 1200, 0), Int64(0))
+        @Assert(parseRetryAfterValueMsAt("0.5", 1200, 0), Int64(0))
+        @Assert(parseRetryAfterValueMsAt("999999999999999999999", 1200, 0), Int64(0))
+        @Assert(parseRetryAfterValueMsAt("1", 0, 0), Int64(0))
+    }
+
+    @TestCase
+    public func testRetryAfterHttpDateUsesInjectedClockAndCallerCap(): Unit {
+        let date = "Wed, 21 Oct 2015 07:28:00 GMT"
+        let dateEpochMs = Int64(1445412480000)
+        @Assert(parseRetryAfterValueMsAt(date, 1200, dateEpochMs - 500), Int64(500))
+        @Assert(parseRetryAfterValueMsAt(date, 1200, dateEpochMs - 2000), Int64(1200))
+        @Assert(parseRetryAfterValueMsAt(date, 1200, dateEpochMs), Int64(0))
+        @Assert(parseRetryAfterValueMsAt(date, 1200, dateEpochMs + 1), Int64(0))
         @Assert(
-            parseRetryAfterDeltaSecondsMs("Wed, 21 Oct 2015 07:28:00 GMT", 1200),
+            parseRetryAfterValueMsAt("Wed, 21 Oct 2015 07:28:00 UTC", 1200, 0),
             Int64(0)
         )
-        @Assert(parseRetryAfterDeltaSecondsMs("999999999999999999999", 1200), Int64(0))
-        @Assert(parseRetryAfterDeltaSecondsMs("1", 0), Int64(0))
+        @Assert(parseRetryAfterValueMsAt("not-a-date GMT", 1200, 0), Int64(0))
     }
 
     @TestCase
