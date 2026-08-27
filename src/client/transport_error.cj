@@ -306,6 +306,7 @@ func classifyTransportErrorFamily(origin: Exception): String {
     match (origin) {
         case _: ClientCancellationException => return "CANCELLED"
         case _: ClientDownloadResumeException => return "PROTOCOL"
+        case _: ClientRedirectPolicyException => return "PROTOCOL"
         case _ => ()
     }
     let msg = origin.message.toAsciiLower()
@@ -349,6 +350,7 @@ func classifyTransportErrorPhase(origin: Exception, phaseHint: String): String {
     }
     match (origin) {
         case _: ClientDownloadResumeException => return "response_validate"
+        case redirect: ClientRedirectPolicyException => return redirect.phase
         case _ => ()
     }
     let msg = origin.message.toAsciiLower()
@@ -407,6 +409,19 @@ func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: S
         return "resume_response_invalid"
     }
     let msg = origin.message.toAsciiLower()
+    if (family == "PROTOCOL" && phase == "request_prepare" &&
+        containsTransportStr(msg, "redirect_backend_unsupported")) {
+        return "redirect_backend_unsupported"
+    }
+    if (family == "PROTOCOL" && phase == "redirect_policy") {
+        if (containsTransportStr(msg, "redirect_cross_origin_denied")) {
+            return "redirect_cross_origin_denied"
+        }
+        if (containsTransportStr(msg, "redirect_limit_exceeded")) {
+            return "redirect_limit_exceeded"
+        }
+        return "redirect_policy_rejected"
+    }
     if (family == "CRYPTO") {
         if (containsTransportStr(msg, "unavailable")) {
             return "crypto_unavailable"
@@ -460,6 +475,9 @@ func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: S
 
 func classifyTransportConnectionConsumed(family: String, phase: String): Bool {
     if (family == "PROTOCOL" && phase == "response_validate") {
+        return true
+    }
+    if (family == "PROTOCOL" && phase == "redirect_policy") {
         return true
     }
     if (phase == "read" || phase == "write") {

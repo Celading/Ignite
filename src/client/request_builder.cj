@@ -51,6 +51,7 @@ public class RequestBuilder {
     var _retryOverride: ?ClientRetryConfig = None
     var _cancellationToken: ?ClientCancellationToken = None
     var _downloadResumeOffset: ?Int64 = None
+    var _redirectPolicy: ?ClientRedirectPolicy = None
     var _requestCryptoConfig: ?api2.ClientCryptoConfig = None
     var _transportBackendHintOverride: ?String = None
     var _allowExperimentalTransportOverride: ?Bool = None
@@ -263,6 +264,21 @@ public class RequestBuilder {
 
     public func withDownloadResumeFrom(offset: Int64, validator: String): RequestBuilder {
         resumeDownloadFrom(offset, validator)
+    }
+
+    /// Applies an explicit redirect policy to this Native H1 request.
+    public func redirectPolicy(policy: ClientRedirectPolicy): RequestBuilder {
+        _redirectPolicy = Some(policy.copy())
+        this
+    }
+
+    public func withRedirectPolicy(policy: ClientRedirectPolicy): RequestBuilder {
+        redirectPolicy(policy)
+    }
+
+    /// Returns the first redirect response without following its Location.
+    public func disableRedirects(): RequestBuilder {
+        redirectPolicy(ClientRedirectPolicy(follow: false))
     }
 
     public func disableRetry(): RequestBuilder {
@@ -656,6 +672,10 @@ public class RequestBuilder {
         var nativeRequestBodyStreamLength = _bodyStreamLength
         var nativeRequestHeaders = cloneNativeH1Headers(_headerSnapshot)
         var nativeRedirectCount: Int64 = 0
+        let redirectPolicy = match (_redirectPolicy) {
+            case Some(policy) => policy.copy()
+            case None => ClientRedirectPolicy()
+        }
 
         if (let Some(verifyOption) <- resolvedX509Verify) {
             try {
@@ -724,6 +744,11 @@ public class RequestBuilder {
         while (true) {
             try {
                 throwIfCancelled(if (attempt == 1) { "pre_dispatch" } else { "retry_wait" })
+                validateClientRedirectPolicySelection(
+                    _redirectPolicy.isSome(),
+                    selectionDecision.selectedBackend,
+                    nativeRequestUrl
+                )
                 let nativeConnectHost = resolveNativeHostOverride(
                     _nativeHostOverrides,
                     nativeRequestUrl
@@ -808,11 +833,17 @@ public class RequestBuilder {
                 }
 
                 if (selectionDecision.selectedBackend == NATIVE_H1_CLIENT_BACKEND &&
-                    isNativeH1RedirectStatus(resp.status)) {
+                    isNativeH1RedirectStatus(resp.status) && redirectPolicy.follow) {
                     if (let Some(location) <- resp.header("location")) {
-                        if (nativeRedirectCount >= 10) {
-                            try { resp.discard() } catch (_: Exception) {}
-                            throw Exception("native H1 redirect limit exceeded")
+                        if (nativeRedirectCount >= redirectPolicy.maxHops) {
+                            rejectClientRedirectResponse(
+                                resp,
+                                nativeRequestUrl,
+                                location,
+                                nativeRedirectCount,
+                                "redirect_limit_exceeded",
+                                "maximum redirect hops ${redirectPolicy.maxHops} exceeded"
+                            )
                         }
                         let redirectedUrl = resolveNativeH1RedirectUrl(nativeRequestUrl, location)
                         let previousTarget = parseNativeH1Target(nativeRequestUrl)
@@ -830,6 +861,16 @@ public class RequestBuilder {
                         let previousOrigin = nativeH1PoolOrigin(previousTarget)
                         let redirectedOrigin = nativeH1PoolOrigin(redirectedTarget)
                         if (previousOrigin != redirectedOrigin) {
+                            if (!redirectPolicy.allowCrossOrigin) {
+                                rejectClientRedirectResponse(
+                                    resp,
+                                    nativeRequestUrl,
+                                    location,
+                                    nativeRedirectCount,
+                                    "redirect_cross_origin_denied",
+                                    "cross-origin redirect is disabled"
+                                )
+                            }
                             removeNativeH1Header(nativeRequestHeaders, "authorization")
                             removeNativeH1Header(nativeRequestHeaders, "proxy-authorization")
                             removeNativeH1Header(nativeRequestHeaders, "cookie")

@@ -209,6 +209,34 @@ let continuation = response.bodyStream()
   不做 checksum、已有前缀校验、自动 reconnect、半途断线续传、multipart range
   或压缩表示协商；这些仍由调用方拥有
 
+### Native H1 redirect policy
+
+Native H1 默认仍会跟随最多 10 次同 scheme redirect，并在跨 origin 时移除
+`Authorization`、proxy authorization、Cookie 与 Host。调用方需要收紧单次请求时，
+可以显式附加策略：
+
+```cangjie
+let response = client.request()
+    .method("GET")
+    .url("http://127.0.0.1:8080/start")
+    .redirectPolicy(ClientRedirectPolicy(
+        maxHops: 2,
+        allowCrossOrigin: false
+    ))
+    .send()
+```
+
+- `disableRedirects()` 会直接返回第一个 3xx 响应，不读取或跟随 `Location`
+- `withRedirectPolicy(...)` 是 `redirectPolicy(...)` 的同义写法；`maxHops` 不能为负
+- hop 上限或跨 origin 拒绝会先排空当前响应，再抛出
+  `ClientRedirectPolicyException`；observe 分别给出
+  `redirect_limit_exceeded` 或 `redirect_cross_origin_denied`，且
+  `connectionConsumed=true`
+- 显式策略当前只属于 Native H1。把它交给 stdx 或 Native H2 会在网络 I/O 前以
+  `redirect_backend_unsupported` 拒绝，不会静默忽略
+- 策略不放宽既有 scheme-change 拒绝，也不改变一次性 stream body 在 307/308
+  replay 时的安全限制；它不是浏览器 redirect/cache/cookie policy
+
 ### Proxy policy
 
 稳定的 stdx Client 会在没有显式策略时沿用 stdx 行为，从进程环境读取
