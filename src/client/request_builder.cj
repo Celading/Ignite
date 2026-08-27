@@ -34,6 +34,8 @@ public class RequestBuilder {
     var _nativeTlsH1Pool = NativeTlsH1ConnectionPool(0)
     var _nativeTlsH2Pool = NativeTlsH2ConnectionPool(0)
     let _defaultNativeTlsConfig: ?NativeTls13ClientConfig
+    let _explicitHttpProxyConfigured: Bool
+    let _explicitHttpsProxyConfigured: Bool
     let _captureObserveHook: ?ClientObserveHook
     let _captureTransportTouchpointHook: ?ClientTransportTouchpointHook
     let _builder: HttpRequestBuilder = HttpRequestBuilder()
@@ -74,7 +76,9 @@ public class RequestBuilder {
         readTimeout!: Duration = Duration.second * 15,
         writeTimeout!: Duration = Duration.second * 15,
         nativeH1Pool!: ?NativeH1ClientConnectionPool = None,
-        nativeTlsConfig!: ?NativeTls13ClientConfig = None
+        nativeTlsConfig!: ?NativeTls13ClientConfig = None,
+        explicitHttpProxyConfigured!: Bool = false,
+        explicitHttpsProxyConfigured!: Bool = false
     ) {
         _client = client
         _baseUrl = baseUrl
@@ -97,6 +101,8 @@ public class RequestBuilder {
             case None => NativeH1ClientConnectionPool(0)
         }
         _defaultNativeTlsConfig = nativeTlsConfig
+        _explicitHttpProxyConfigured = explicitHttpProxyConfigured
+        _explicitHttpsProxyConfigured = explicitHttpsProxyConfigured
         _captureObserveHook = captureObserveHook
         _captureTransportTouchpointHook = captureTransportTouchpointHook
         for ((k, v) in defaultHeaders) {
@@ -546,6 +552,20 @@ public class RequestBuilder {
             preferredBackendHint: selectedNativeTlsBackend,
             allowExperimental: nativeTlsActive || resolveAllowExperimentalTransport()
         )
+        let explicitProxyApplies = if (
+            nativeH1StartsWith(urlForHost.trimAscii().toAsciiLower(), "https://")
+        ) {
+            _explicitHttpsProxyConfigured
+        } else {
+            _explicitHttpProxyConfigured
+        }
+        if (explicitProxyApplies &&
+            (selectionDecision.selectedBackend == NATIVE_H1_CLIENT_BACKEND ||
+            selectionDecision.selectedBackend == NATIVE_H2_CLIENT_BACKEND)) {
+            throw Exception(
+                "explicit client proxy policy is not supported by Native backends"
+            )
+        }
         notifyTransportTouchpoint(buildClientTransportTouchpoint(selectionDecision))
         let observeStart = MonoTime.now()
         let retryCfg = resolveRetryConfig()

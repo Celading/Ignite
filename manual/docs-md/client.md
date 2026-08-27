@@ -149,6 +149,32 @@ let client = RestClient().useRetry(ClientRetryConfig(
 - `Retry-After` 不会放宽现有幂等方法、最大尝试次数或 one-pass body 禁止重放
   的边界
 
+### Proxy policy
+
+稳定的 stdx Client 会在没有显式策略时沿用 stdx 行为，从进程环境读取
+`http_proxy` / `https_proxy`。生产环境如果不希望代理来源隐式变化，应在构造
+`RestClient` 时明确选择代理或禁用代理：
+
+```cangjie
+let proxied = RestClient(
+    httpProxy: "http://127.0.0.1:8080",
+    httpsProxy: "http://127.0.0.1:8443"
+)
+
+let direct = RestClient(noProxy: true)
+```
+
+- `httpProxy` 只作用于 HTTP 目标，`httpsProxy` 只作用于 HTTPS 目标；地址格式
+  由 stdx `ClientBuilder` 校验
+- `noProxy: true` 不能与显式代理地址混用
+- 未提供这三项时保留 stdx 的系统环境代理默认值；Ignite 不修改进程环境，也
+  不另行解析 `NO_PROXY`
+- 显式选择 Ignite Native H1/H2 时不会静默绕过同 scheme 的显式代理，而是在
+  网络 I/O 前失败；Native backend 也不读取系统代理环境变量，Native
+  proxy/CONNECT tunnelling 尚未提供
+- 当前仓内真实 wire 证明覆盖 HTTP absolute-form 与 no-proxy direct-form；HTTPS
+  CONNECT、代理认证和跨平台环境变量矩阵仍是后续边界
+
 ### Hook
 
 ```cangjie

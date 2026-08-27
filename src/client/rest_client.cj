@@ -31,6 +31,8 @@ public class RestClient {
     var _readTimeout: Duration = Duration.second * 15
     var _writeTimeout: Duration = Duration.second * 15
     var _nativeTlsPoolMaxIdleMs: Int64 = 30000
+    var _explicitHttpProxy: String = ""
+    var _explicitHttpsProxy: String = ""
     var _nativeH1Pool = NativeH1ClientConnectionPool(10)
     var _nativeH2Pool = NativeH2ClientConnectionPool(10)
     var _nativeTlsH1Pool = NativeTlsH1ConnectionPool(10)
@@ -49,10 +51,20 @@ public class RestClient {
     public init(
         readTimeout!: Duration = Duration.second * 15,
         writeTimeout!: Duration = Duration.second * 15,
-        poolSize!: Int64 = 10
+        poolSize!: Int64 = 10,
+        httpProxy!: String = "",
+        httpsProxy!: String = "",
+        noProxy!: Bool = false
     ) {
+        let normalizedHttpProxy = httpProxy.trimAscii()
+        let normalizedHttpsProxy = httpsProxy.trimAscii()
+        if (noProxy && (normalizedHttpProxy.size > 0 || normalizedHttpsProxy.size > 0)) {
+            throw Exception("noProxy cannot be combined with explicit proxy addresses")
+        }
         _readTimeout = readTimeout
         _writeTimeout = writeTimeout
+        _explicitHttpProxy = normalizedHttpProxy
+        _explicitHttpsProxy = normalizedHttpsProxy
         _nativeH1Pool = NativeH1ClientConnectionPool(poolSize)
         _nativeH2Pool = NativeH2ClientConnectionPool(poolSize)
         _nativeTlsH1Pool = NativeTlsH1ConnectionPool(
@@ -61,11 +73,21 @@ public class RestClient {
         _nativeTlsH2Pool = NativeTlsH2ConnectionPool(
             poolSize, maxIdleMs: _nativeTlsPoolMaxIdleMs
         )
-        _client = ClientBuilder()
+        let clientBuilder = ClientBuilder()
             .readTimeout(readTimeout)
             .writeTimeout(writeTimeout)
             .poolSize(poolSize)
-            .build()
+        if (noProxy) {
+            clientBuilder.noProxy()
+        } else {
+            if (normalizedHttpProxy.size > 0) {
+                clientBuilder.httpProxy(normalizedHttpProxy)
+            }
+            if (normalizedHttpsProxy.size > 0) {
+                clientBuilder.httpsProxy(normalizedHttpsProxy)
+            }
+        }
+        _client = clientBuilder.build()
     }
 
     public func baseUrl(url: String): RestClient {
@@ -725,7 +747,9 @@ public class RestClient {
             readTimeout: _readTimeout,
             writeTimeout: _writeTimeout,
             nativeH1Pool: Some(_nativeH1Pool),
-            nativeTlsConfig: _nativeTlsConfig
+            nativeTlsConfig: _nativeTlsConfig,
+            explicitHttpProxyConfigured: _explicitHttpProxy.size > 0,
+            explicitHttpsProxyConfigured: _explicitHttpsProxy.size > 0
         )
         builder
             .attachNativeH2Pool(_nativeH2Pool)
