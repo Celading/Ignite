@@ -50,6 +50,7 @@ public class RequestBuilder {
     var _x509VerifyOverride: ?security.X509VerifyOption = None
     var _retryOverride: ?ClientRetryConfig = None
     var _cancellationToken: ?ClientCancellationToken = None
+    var _downloadResumeOffset: ?Int64 = None
     var _requestCryptoConfig: ?api2.ClientCryptoConfig = None
     var _transportBackendHintOverride: ?String = None
     var _allowExperimentalTransportOverride: ?Bool = None
@@ -232,6 +233,36 @@ public class RequestBuilder {
 
     public func withCancellation(token: ClientCancellationToken): RequestBuilder {
         cancellation(token)
+    }
+
+    /// Requests a byte continuation and requires the response to begin at the
+    /// same offset. This validates the response; it does not append to a file.
+    public func resumeDownloadFrom(offset: Int64): RequestBuilder {
+        if (offset <= 0) {
+            throw IllegalArgumentException("download resume offset must be positive")
+        }
+        _downloadResumeOffset = Some(offset)
+        setHeader("Range", "bytes=${offset}-")
+        this
+    }
+
+    /// Adds a caller-owned entity validator through If-Range.
+    public func resumeDownloadFrom(offset: Int64, validator: String): RequestBuilder {
+        let normalizedValidator = validator.trimAscii()
+        if (normalizedValidator.size == 0) {
+            throw IllegalArgumentException("download resume validator must not be empty")
+        }
+        resumeDownloadFrom(offset)
+        setHeader("If-Range", normalizedValidator)
+        this
+    }
+
+    public func withDownloadResumeFrom(offset: Int64): RequestBuilder {
+        resumeDownloadFrom(offset)
+    }
+
+    public func withDownloadResumeFrom(offset: Int64, validator: String): RequestBuilder {
+        resumeDownloadFrom(offset, validator)
     }
 
     public func disableRetry(): RequestBuilder {
@@ -545,6 +576,7 @@ public class RequestBuilder {
         }
 
         let urlForHost = if (finalUrl.size > 0) { finalUrl } else { _currentUrl }
+        validateDownloadResumeRequest()
         if (let Some(store) <- _cookieStore) {
             let cookieHeader = store.getCookieHeader(urlForHost)
             if (cookieHeader.size > 0) {
@@ -835,6 +867,10 @@ public class RequestBuilder {
                     continue
                 }
 
+                if (let Some(expectedOffset) <- _downloadResumeOffset) {
+                    validateClientDownloadResumeResponse(resp, expectedOffset)
+                }
+
                 let retryCount = attempt - 1
                 let durationMs = elapsedMs(observeStart)
                 let observed = buildSuccessfulObserveSnapshot(
@@ -933,6 +969,21 @@ public class RequestBuilder {
             try {
                 hook(observed)
             } catch (_: Exception) {}
+        }
+    }
+
+    func validateDownloadResumeRequest(): Unit {
+        if (let Some(offset) <- _downloadResumeOffset) {
+            if (normalizeMethod(_methodName) != "GET") {
+                throw IllegalArgumentException("download resume requires GET")
+            }
+            let expected = "bytes=${offset}-"
+            let actual = _headerSnapshot.get("range") ?? ""
+            if (actual != expected) {
+                throw IllegalArgumentException(
+                    "download resume Range header must remain ${expected}"
+                )
+            }
         }
     }
 

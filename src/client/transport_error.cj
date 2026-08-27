@@ -305,6 +305,7 @@ func buildClientObserveSnapshot(
 func classifyTransportErrorFamily(origin: Exception): String {
     match (origin) {
         case _: ClientCancellationException => return "CANCELLED"
+        case _: ClientDownloadResumeException => return "PROTOCOL"
         case _ => ()
     }
     let msg = origin.message.toAsciiLower()
@@ -345,6 +346,10 @@ func classifyTransportErrorFamily(origin: Exception): String {
 func classifyTransportErrorPhase(origin: Exception, phaseHint: String): String {
     if (phaseHint.size > 0) {
         return phaseHint
+    }
+    match (origin) {
+        case _: ClientDownloadResumeException => return "response_validate"
+        case _ => ()
     }
     let msg = origin.message.toAsciiLower()
     if (containsTransportStr(msg, "native h1 network connect")) {
@@ -397,6 +402,9 @@ func classifyTransportErrorPhase(origin: Exception, phaseHint: String): String {
 func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: String): String {
     if (family == "CANCELLED") {
         return "client_cancelled"
+    }
+    if (family == "PROTOCOL" && phase == "response_validate") {
+        return "resume_response_invalid"
     }
     let msg = origin.message.toAsciiLower()
     if (family == "CRYPTO") {
@@ -451,6 +459,9 @@ func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: S
 }
 
 func classifyTransportConnectionConsumed(family: String, phase: String): Bool {
+    if (family == "PROTOCOL" && phase == "response_validate") {
+        return true
+    }
     if (phase == "read" || phase == "write") {
         return true
     }

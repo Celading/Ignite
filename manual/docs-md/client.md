@@ -179,7 +179,35 @@ token.cancel()
 - `withCancellation(token)` 是 `cancellation(token)` 的等价写法
 - 当前契约不打断已经阻塞在底层的 connect/read/write；这些调用仍由既有
   read/write/transport timeout 收口。它也不是通用 task cancellation、OS
-  signal、Native H2 multiplex stream cancellation 或断点续传 API
+  signal 或 Native H2 multiplex stream cancellation
+
+### Byte-range download resume validation
+
+已有本地文件前缀、准备从确定的字节偏移继续下载时，可让单次请求同时发送
+`Range` 与可选的 `If-Range`，并让 Ignite 校验服务端确实从同一偏移继续：
+
+```cangjie
+let response = client.request()
+    .method("GET")
+    .url("http://127.0.0.1:8080/artifact.bin")
+    .resumeDownloadFrom(1048576, "\"artifact-etag-v3\"")
+    .send()
+
+// 只有通过 206 / Content-Range 起点校验后才会返回；调用方再自行追加
+let continuation = response.bodyStream()
+```
+
+- offset 必须大于零，请求方法必须是 `GET`；方法会投影
+  `Range: bytes=<offset>-`，双参数版本还会投影调用方提供的 `If-Range`
+- `withDownloadResumeFrom(...)` 是同义写法
+- Ignite 只接受一个合法的 `Content-Range: bytes start-end/total`，且状态必须
+  是 `206`、`start` 必须精确等于请求 offset；忽略 Range 的 `200`、缺失/重复/
+  非法 Content-Range 和起点不匹配都会失败
+- 失败前会排空并结算当前响应，再抛出 `ClientDownloadResumeException`；observe
+  分类为 `PROTOCOL / response_validate / resume_response_invalid / retryable=false`
+- 这是响应安全校验，不是下载器：Ignite 不创建或追加文件，不发现 ETag/日期，
+  不做 checksum、已有前缀校验、自动 reconnect、半途断线续传、multipart range
+  或压缩表示协商；这些仍由调用方拥有
 
 ### Proxy policy
 
