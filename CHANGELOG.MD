@@ -5,6 +5,7 @@
 
 ### v0.8.17 `Ignite Preview`
 
+- `=文档` 平台验收按静态库交付重新裁决：桌面/服务器目标要求原生 build/test 与包投影消费回执；签名、安装、启动和设备回执只属于确实适用的下游应用集成，`not-applicable` 不计为通过
 - `=文档` 三语平台矩阵改为按本机验证、发布基线、target 已声明/待回执和未声明分级；移除无当前证据的统一绿色状态与 OpenHarmony x86_64 认证说法，并明确 target 不等于 build/test/package/install/device 通过
 - `=文档` 三语 README 补齐 0.8.16 能力边界，Manual 新增 Native H1 100/417、typed request admission 与 ClientResponse 自有响应头兼容说明
 - `=文档` 样例索引按入门、进阶与维护验证分层；middleware、dualport、Native H2 interop、proxy、Brotli、Zstd 六个目录补齐独立 README，所有样例目录都有公开角色说明

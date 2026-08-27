@@ -5,6 +5,7 @@
 
 ### v0.8.17 `Ignite Preview`
 
+- `=Docs` Reframe platform acceptance for the static-library deliverable: desktop/server targets require native build/test and package-projection consumer receipts; signing, install, launch, and device proof belong only to applicable downstream app integration, and `not-applicable` is not a pass
 - `=Docs` Grade the trilingual platform matrix as current-host verified, release-baseline built, target-declared/receipt-pending, or undeclared; remove unsupported all-green and OpenHarmony x86_64 certification wording, and state that a target is not build/test/package/install/device acceptance
 - `=Docs` Extend the trilingual README with the 0.8.16 capability boundaries, and document Native H1 100/417, typed request admission, plus ClientResponse owned-header compatibility in the Manual
 - `=Docs` Split the sample index into getting-started, advanced, and maintainer verification tracks; add standalone README files for middleware, dualport, Native H2 interop, proxy, Brotli, and Zstd so every sample directory has a public role

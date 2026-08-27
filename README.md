@@ -250,17 +250,19 @@ ignite/
 |:---|:---|:---:|:---|
 | macOS | aarch64 / `aarch64-apple-darwin` | 本机已验证 | 当前开发主机可 build/test；不代表安装包认证 |
 | macOS | x86_64 / `x86_64-apple-darwin` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
-| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test/install 回执 |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test 与包投影消费回执 |
 | Linux | aarch64 / `aarch64-unknown-linux-gnu` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
 | EulerOS | Taishan / x86_64 | 发行版回执待补 | 复用 GNU/Linux target，不等于已做发行版认证 |
-| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；无 install 回执 |
-| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、build/test 与设备侧回执 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；仍需原生 build/test 与包消费回执 |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、原生 build/test；设备回执属于下游应用集成 |
 | OpenHarmony | x86_64 | 当前未声明 target | 无当前通过声明 |
 | HarmonyOS | arm64 应用集成 | 打包/设备回执待补 | Ignite 是库；不宣称已生成、签名、安装或启动 HAP/HSP/HAR |
 | LoongArch | LoongArch64 | 规划中 | 当前无 target 与构建回执 |
 
 “待回执”不等于“不可能支持”，只表示当前仓库还不能把它写成已验证。
-跨平台验收至少应分别保留 build、test、package/install 与运行环境信息。
+Ignite 当前是静态库：跨平台验收至少应保留原生 build、test、包投影/
+下游消费与运行环境信息；签名、安装、启动和设备回执只在下游应用集成
+确实适用时要求，`not-applicable` 不能写成已通过。
 
 ## Ignite生态
 
@@ -306,7 +308,7 @@ hap doctor stdx --project . --target aarch64-apple-darwin
 hap build --project . --target aarch64-apple-darwin
 ```
 
-Linux、Windows 与 OpenHarmony 可将 target 换为 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`x86_64-w64-mingw32` 或 `aarch64-linux-ohos`。这些命令只有在对应 SDK、stdx、runtime 和平台 sysroot 齐备时才构成有效构建尝试；target 存在本身不是平台通过。HapCLI 当前仍是 Preview 工具，入口见 [cli.hap.pub](https://cli.hap.pub)；它负责环境诊断与构建编排，不表示 Ignite 已经脱离 stdx，也不代替 package/install/device 回执。
+Linux、Windows 与 OpenHarmony 可将 target 换为 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`x86_64-w64-mingw32` 或 `aarch64-linux-ohos`。这些命令只有在对应 SDK、stdx、runtime 和平台 sysroot 齐备时才构成有效构建尝试；target 存在本身不是平台通过。HapCLI 当前仍是 Preview 工具，入口见 [cli.hap.pub](https://cli.hap.pub)；它负责环境诊断与构建编排，不表示 Ignite 已经脱离 stdx，也不代替原生 build/test、包投影消费或适用的下游应用/设备回执。
 
 ## 许可证
 

@@ -32,17 +32,19 @@ ignite/
 |:---|:---|:---:|:---|
 | macOS | aarch64 / `aarch64-apple-darwin` | 本机已验证 | 当前开发主机可 build/test；不代表安装包认证 |
 | macOS | x86_64 / `x86_64-apple-darwin` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
-| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test/install 回执 |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test 与包投影消费回执 |
 | Linux | aarch64 / `aarch64-unknown-linux-gnu` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
 | EulerOS | Taishan / x86_64 | 发行版回执待补 | 复用 GNU/Linux target，不等于已做发行版认证 |
-| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；无 install 回执 |
-| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、build/test 与设备侧回执 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；仍需原生 build/test 与包消费回执 |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、原生 build/test；设备回执属于下游应用集成 |
 | OpenHarmony | x86_64 | 当前未声明 target | 无当前通过声明 |
 | HarmonyOS | arm64 应用集成 | 打包/设备回执待补 | Ignite 是库；不宣称已生成、签名、安装或启动 HAP/HSP/HAR |
 | LoongArch | LoongArch64 | 规划中 | 当前无 target 与构建回执 |
 
-“待回执”只表示当前证据尚未闭合，不代表该平台被永久排除。后续平台
-扩展必须补齐与声明强度相匹配的 build、test、package/install 和环境回执。
+“待回执”只表示当前证据尚未闭合，不代表该平台被永久排除。Ignite 当前
+是静态库；后续平台扩展必须补齐与声明强度相匹配的原生 build、test、
+包投影/下游消费和环境回执。签名、安装、启动与设备回执只在下游应用
+集成确实适用时要求，`not-applicable` 不能写成已通过。
 
 ## 文档入口说明
 
