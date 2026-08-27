@@ -3,6 +3,21 @@ package ignite.client
 @Test
 public class NativeH1ClientInternalTestSuite {
     @TestCase
+    public func testRetryAfterDeltaSecondsAreStrictAndBounded(): Unit {
+        @Assert(parseRetryAfterDeltaSecondsMs("1", 1200), Int64(1000))
+        @Assert(parseRetryAfterDeltaSecondsMs("2", 1200), Int64(1200))
+        @Assert(parseRetryAfterDeltaSecondsMs(" 0 ", 1200), Int64(0))
+        @Assert(parseRetryAfterDeltaSecondsMs("-1", 1200), Int64(0))
+        @Assert(parseRetryAfterDeltaSecondsMs("0.5", 1200), Int64(0))
+        @Assert(
+            parseRetryAfterDeltaSecondsMs("Wed, 21 Oct 2015 07:28:00 GMT", 1200),
+            Int64(0)
+        )
+        @Assert(parseRetryAfterDeltaSecondsMs("999999999999999999999", 1200), Int64(0))
+        @Assert(parseRetryAfterDeltaSecondsMs("1", 0), Int64(0))
+    }
+
+    @TestCase
     public func testParsesBracketedIpv6AuthorityAndPoolOrigin(): Unit {
         let explicit = parseNativeH1Target("http://[::1]:18080/a?q=1#fragment")
         @Assert(explicit.host, "::1")

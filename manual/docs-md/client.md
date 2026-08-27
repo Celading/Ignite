@@ -137,6 +137,13 @@ let client = RestClient().useRetry(ClientRetryConfig(
 - 默认更适合幂等请求
 - 单次请求可用 `request().retry(...)` 覆盖
 - 不想重试时可用 `disableRetry()`
+- 对配置为可重试的状态码，若响应带有合法的
+  `Retry-After: <delta-seconds>`，Ignite 会先排空该响应，再按“本地指数退避
+  与服务端延迟取较大值”的结果重放；最终等待不会超过 `maxDelayMs`
+- 当前只接受非负整数形式的 delta-seconds；HTTP-date、负数、浮点值与非法值
+  不作为服务端延迟，仍按本地退避执行
+- `Retry-After` 不会放宽现有幂等方法、最大尝试次数或 one-pass body 禁止重放
+  的边界
 
 ### Hook
 

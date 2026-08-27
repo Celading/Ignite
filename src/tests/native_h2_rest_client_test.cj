@@ -7,6 +7,7 @@ import std.collection.ArrayList
 import std.io.InputStream
 import std.net.{IPSocketAddress, TcpServerSocket}
 import std.sync.{AtomicBool, Mutex}
+import std.time.MonoTime
 
 let NATIVE_H2_REST_CLIENT_BACKEND = "ignite-native-h2-client"
 
@@ -181,6 +182,49 @@ public class NativeH2RestClientTestSuite {
             @Assert(response.body(), "recovered")
             @Assert(nativeH2RestHeader(response, "x-ignite-observe-retry-count"), "1")
             @Assert(counter.current(), Int64(2))
+        } finally {
+            client.close()
+            shutdownServerEngineAbstractionApp(app, serverFuture)
+        }
+    }
+
+    @TestCase
+    public func testRetryableStatusHonorsBoundedRetryAfterDeltaSeconds(): Unit {
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let ready = AtomicBool(false)
+        let counter = NativeH2RestClientCounter()
+        let app = nativeH2RestClientApp(ready)
+        app.get("/h2-retry-after", { ctx =>
+            if (counter.next() == 1) {
+                let _ = ctx.setHeader("Retry-After", "1")
+                let _ = ctx.status(503).sendString("retry-later")
+            } else {
+                let _ = ctx.sendString("retry-after-recovered")
+            }
+        })
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        let retryStatusCodes = ArrayList<Int64>()
+        retryStatusCodes.add(503)
+        let client = nativeH2RestClient()
+            .useRetry(ClientRetryConfig(
+                enabled: true,
+                maxAttempts: 2,
+                baseDelayMs: 0,
+                maxDelayMs: 1200,
+                jitterMs: 0,
+                retryStatusCodes: retryStatusCodes
+            ))
+        try {
+            waitForNativeH2RestClientReady(ready)
+            let started = MonoTime.now()
+            let response = client.get("http://127.0.0.1:${port}/h2-retry-after")
+            let elapsedMs = (MonoTime.now() - started).toMilliseconds()
+            @Assert(response.status, UInt16(200))
+            @Assert(response.body(), "retry-after-recovered")
+            @Assert(nativeH2RestHeader(response, "x-ignite-observe-retry-count"), "1")
+            @Assert(counter.current(), Int64(2))
+            @Assert(elapsedMs >= 900, true)
+            @Assert(elapsedMs < 2500, true)
         } finally {
             client.close()
             shutdownServerEngineAbstractionApp(app, serverFuture)

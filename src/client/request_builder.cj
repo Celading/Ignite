@@ -2,6 +2,7 @@ package ignite.client
 
 import stdx.net.http.{Client, HttpRequestBuilder}
 import std.collection.{ArrayList, HashMap}
+import std.convert.*
 import std.random.Random
 import std.time.MonoTime
 import std.io.InputStream
@@ -748,8 +749,9 @@ public class RequestBuilder {
                 }
 
                 if (shouldRetryStatus(resp.status, retryCfg, canRetryMethod, attempt)) {
+                    let retryDelayMs = computeStatusRetryDelayMs(resp, retryCfg, attempt)
                     try { resp.discard() } catch (_: Exception) {}
-                    applyBackoffDelay(retryCfg, attempt)
+                    applyRetryDelay(retryDelayMs)
                     attempt += 1
                     continue
                 }
@@ -1043,11 +1045,29 @@ public class RequestBuilder {
         if (attempt >= config.maxAttempts) {
             return
         }
-        let delayMs = computeBackoffDelayMs(config, attempt)
+        applyRetryDelay(computeBackoffDelayMs(config, attempt))
+    }
+
+    func applyRetryDelay(delayMs: Int64): Unit {
         if (delayMs <= 0) {
             return
         }
         spinWait(delayMs)
+    }
+
+    func computeStatusRetryDelayMs(
+        response: ClientResponse,
+        config: ClientRetryConfig,
+        attempt: Int64
+    ): Int64 {
+        let configuredDelayMs = computeBackoffDelayMs(config, attempt)
+        let serverDelayMs = parseRetryAfterDeltaMs(response, config.maxDelayMs)
+        if (serverDelayMs > configuredDelayMs) { serverDelayMs } else { configuredDelayMs }
+    }
+
+    func parseRetryAfterDeltaMs(response: ClientResponse, maxDelayMs: Int64): Int64 {
+        let raw = response.header("retry-after") ?? return 0
+        parseRetryAfterDeltaSecondsMs(raw, maxDelayMs)
     }
 
     func computeBackoffDelayMs(config: ClientRetryConfig, attempt: Int64): Int64 {
@@ -1144,4 +1164,20 @@ public class RequestBuilder {
         out
     }
 
+}
+
+func parseRetryAfterDeltaSecondsMs(raw: String, maxDelayMs: Int64): Int64 {
+    try {
+        let seconds = Int64.parse(raw.trimAscii())
+        if (seconds < 0 || maxDelayMs <= 0) {
+            return 0
+        }
+        if (seconds > maxDelayMs / 1000) {
+            return maxDelayMs
+        }
+        let delayMs = seconds * 1000
+        if (delayMs > maxDelayMs) { maxDelayMs } else { delayMs }
+    } catch (_: Exception) {
+        0
+    }
 }
