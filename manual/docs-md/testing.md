@@ -26,6 +26,23 @@ IGNITE_TEST_H2SPEC_BIN=/path/to/h2spec \
 
 默认结果写入 `/private/tmp/ignite-tiered-tests/<UTC>-<commit>-<pid>/`。入口拒绝复用已存在的结果目录，每个阶段、每次尝试也使用独立的 `--target-dir`，避免把旧构建产物误报成冷目标验证。
 
+## 原生平台回执
+
+当 Tier 0/1 结果要进入平台矩阵时，使用平台回执入口绑定干净 Git
+检查点、`cjpm.toml` target 和 `cjc -v` 的真实 native target：
+
+```bash
+./scripts/ci/run-platform-receipt.sh \
+  --platform-id macos-arm64 \
+  --expected-target aarch64-apple-darwin
+```
+
+入口会拒绝 dirty worktree、未声明 target 和 compiler-target mismatch，
+然后调用 `run-tiered-tests.sh --tier all`，保留环境、命令、原始日志、
+Tier 0/1 结果和 SHA-256。`COMPLETE` 只代表这个 checkpoint 在这个原生
+target 上通过 build/test；结果会明确写出 package/install/device 未执行，
+也不构成发行版认证、交叉编译认证或发布就绪。
+
 ## 结果合同
 
 每次运行都会保留：
@@ -74,6 +91,7 @@ HQ-0924 入口兼容，`--tier all` 仍只表示 Tier 0 加 Tier 1；Tier 2/3
 
 ```bash
 ./scripts/ci/test-tiered-runner.sh
+./scripts/ci/test-platform-receipt-runner.sh
 ```
 
 自测使用仓内 mock 命令注入固定退出码，验证阶段、Tier 2 suite 和
