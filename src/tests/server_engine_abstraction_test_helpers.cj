@@ -8,6 +8,7 @@ import std.env.{removeVariable, setVariable}
 import std.fs.{File, exists}
 import std.io.InputStream
 import std.net.{IPSocketAddress, TcpServerSocket, TcpSocket}
+import std.sync.AtomicInt64
 import stdx.net.http.HttpHeaders
 import stdx.encoding.json.stream.JsonWriter as StdxJsonWriter
 import jinguissl.contract.ContractErrorCode
@@ -50,6 +51,7 @@ class SpyServerEngine <: ServerEngine {
     var lastEnableTlsPrecheck: Bool = true
     var lastTransportTouchpoint: ?ServerTransportTouchpoint = None
     var shutdownFailureMessage: String = ""
+    let shutdownCalls = AtomicInt64(0)
 
     public override func listen(
         option: ServerEngineListenOption,
@@ -70,6 +72,7 @@ class SpyServerEngine <: ServerEngine {
     }
 
     public override func shutdown(): Unit {
+        let _ = shutdownCalls.fetchAdd(1)
         shutdownCalled = true
         if (shutdownFailureMessage.size > 0) {
             throw Exception(shutdownFailureMessage)

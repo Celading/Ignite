@@ -4,7 +4,7 @@ import std.collection.ArrayList
 import std.env.*
 import std.fs.{Directory, exists, File, FileInfo, OpenMode, Path, removeIfExists}
 import std.io.InputStream
-import std.sync.Mutex
+import std.sync.{Condition, Mutex}
 import stdx.net.http.{
     HttpRequestBuilder,
     HttpHeaders, ClientBuilder, Client
@@ -196,10 +196,17 @@ public class App {
     var _notFoundHandler: ?Handler = None
     var _methodNotAllowedHandler: ?Handler = None
     var _networkMonitorStopSignal: ?NetworkMonitorStopSignal = None
+    let _shutdownMutex = Mutex()
+    var _shutdownCondition: Condition
+    var _shutdownState: Int64 = 0
+    var _shutdownFailure: ?Exception = None
 
     public init(config!: Config = Config()) {
         this.config = config
         this.router = Router(config)
+        synchronized(_shutdownMutex) {
+            _shutdownCondition = _shutdownMutex.condition()
+        }
         applyConfiguredServerEnginePolicy()
     }
 
@@ -519,7 +526,14 @@ public class App {
     // ── Shutdown hooks ──
 
     public func onShutdown(hook: () -> Unit): App {
-        _shutdownHooks.add(hook)
+        synchronized(_shutdownMutex) {
+            if (_shutdownState != 0) {
+                throw IllegalStateException(
+                    "cannot register shutdown hook after shutdown already started"
+                )
+            }
+            _shutdownHooks.add(hook)
+        }
         this
     }
 
@@ -889,9 +903,28 @@ public class App {
     }
 
     public func shutdown(): Unit {
-        stopNetworkMonitor()
+        var ownsShutdown = false
+        var settledFailure: ?Exception = None
+        synchronized(_shutdownMutex) {
+            if (_shutdownState == 0) {
+                _shutdownState = 1
+                ownsShutdown = true
+            } else {
+                _shutdownCondition.waitUntil { => _shutdownState == 2 }
+                settledFailure = _shutdownFailure
+            }
+        }
+        if (!ownsShutdown) {
+            if (let Some(failure) <- settledFailure) {
+                throw failure
+            }
+            return
+        }
+
+        var shutdownFailure: ?Exception = None
         var firstHookFailure: ?Exception = None
         try {
+            stopNetworkMonitor()
             if (let Some(provider) <- (_engine as ServerEngineStopAcceptingProvider)) {
                 provider.stopAccepting()
             }
@@ -908,8 +941,21 @@ public class App {
             if (let Some(failure) <- firstHookFailure) {
                 throw failure
             }
-        } finally {
+        } catch (e: Exception) {
+            shutdownFailure = Some(e)
+        }
+        try {
             _engine.shutdown()
+        } catch (e: Exception) {
+            shutdownFailure = Some(e)
+        }
+        synchronized(_shutdownMutex) {
+            _shutdownFailure = shutdownFailure
+            _shutdownState = 2
+            _shutdownCondition.notifyAll()
+        }
+        if (let Some(failure) <- shutdownFailure) {
+            throw failure
         }
     }
 

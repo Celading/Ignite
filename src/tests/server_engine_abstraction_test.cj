@@ -1556,6 +1556,134 @@ public class ServerEngineAbstractionTestSuite {
     }
 
     @TestCase
+    public func testConcurrentAppShutdownCallsShareOneExecutionAndOutcome(): Unit {
+        let app = App(config: Config(enableTlsPrecheck: false))
+        let engine = SpyServerEngine()
+        let hookEntered = AtomicInt64(0)
+        let releaseHook = AtomicInt64(0)
+        let hookRuns = AtomicInt64(0)
+        app.serverEngine(engine)
+        app.onShutdown({ =>
+            let _ = hookRuns.fetchAdd(1)
+            let _ = hookEntered.fetchAdd(1)
+            while (releaseHook.load() == 0) {
+                sleep(Duration.millisecond * 5)
+            }
+        })
+
+        let first = spawn { app.shutdown() }
+        var attempts: Int64 = 0
+        while (hookEntered.load() == 0 && attempts < 100) {
+            sleep(Duration.millisecond * 5)
+            attempts += 1
+        }
+        @Assert(hookEntered.load(), Int64(1))
+
+        let second = spawn { app.shutdown() }
+        sleep(Duration.millisecond * 20)
+        let _ = releaseHook.fetchAdd(1)
+        first.get(Duration.second)
+        second.get(Duration.second)
+        app.shutdown()
+
+        @Assert(hookRuns.load(), Int64(1))
+        @Assert(engine.shutdownCalls.load(), Int64(1))
+    }
+
+    @TestCase
+    public func testAppShutdownRejectsHookRegistrationAfterShutdownStarts(): Unit {
+        let app = App(config: Config(enableTlsPrecheck: false))
+        let engine = SpyServerEngine()
+        let hookEntered = AtomicInt64(0)
+        let releaseHook = AtomicInt64(0)
+        let lateHookRuns = AtomicInt64(0)
+        app.serverEngine(engine)
+        app.onShutdown({ =>
+            let _ = hookEntered.fetchAdd(1)
+            while (releaseHook.load() == 0) {
+                sleep(Duration.millisecond * 5)
+            }
+        })
+
+        let stopping = spawn { app.shutdown() }
+        var attempts: Int64 = 0
+        while (hookEntered.load() == 0 && attempts < 100) {
+            sleep(Duration.millisecond * 5)
+            attempts += 1
+        }
+        @Assert(hookEntered.load(), Int64(1))
+
+        var rejected = false
+        try {
+            app.onShutdown({ =>
+                let _ = lateHookRuns.fetchAdd(1)
+            })
+        } catch (e: Exception) {
+            rejected = contains(e.message, "shutdown already started")
+        }
+
+        let _ = releaseHook.fetchAdd(1)
+        stopping.get(Duration.second)
+        @Assert(rejected, true)
+        @Assert(lateHookRuns.load(), Int64(0))
+        @Assert(engine.shutdownCalls.load(), Int64(1))
+    }
+
+    @TestCase
+    public func testConcurrentAppShutdownCallsShareOneFailureOutcome(): Unit {
+        let app = App(config: Config(enableTlsPrecheck: false))
+        let engine = SpyServerEngine()
+        let hookEntered = AtomicInt64(0)
+        let releaseHook = AtomicInt64(0)
+        let hookRuns = AtomicInt64(0)
+        app.serverEngine(engine)
+        app.onShutdown({ =>
+            let _ = hookRuns.fetchAdd(1)
+            let _ = hookEntered.fetchAdd(1)
+            while (releaseHook.load() == 0) {
+                sleep(Duration.millisecond * 5)
+            }
+            throw Exception("expected shared shutdown failure")
+        })
+
+        let first = spawn { app.shutdown() }
+        var attempts: Int64 = 0
+        while (hookEntered.load() == 0 && attempts < 100) {
+            sleep(Duration.millisecond * 5)
+            attempts += 1
+        }
+        @Assert(hookEntered.load(), Int64(1))
+        let second = spawn { app.shutdown() }
+        sleep(Duration.millisecond * 20)
+        let _ = releaseHook.fetchAdd(1)
+
+        var firstObserved = false
+        var secondObserved = false
+        var laterObserved = false
+        try {
+            first.get(Duration.second)
+        } catch (e: Exception) {
+            firstObserved = contains(e.message, "expected shared shutdown failure")
+        }
+        try {
+            second.get(Duration.second)
+        } catch (e: Exception) {
+            secondObserved = contains(e.message, "expected shared shutdown failure")
+        }
+        try {
+            app.shutdown()
+        } catch (e: Exception) {
+            laterObserved = contains(e.message, "expected shared shutdown failure")
+        }
+
+        @Assert(firstObserved, true)
+        @Assert(secondObserved, true)
+        @Assert(laterObserved, true)
+        @Assert(hookRuns.load(), Int64(1))
+        @Assert(engine.shutdownCalls.load(), Int64(1))
+    }
+
+    @TestCase
     public func testInjectedServerEngineTracksLatestListenAddressAcrossCalls(): Unit {
         let app = App(config: Config(enableTlsPrecheck: false))
         let engine = SpyServerEngine()

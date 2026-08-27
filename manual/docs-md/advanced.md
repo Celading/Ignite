@@ -273,8 +273,11 @@ app.onShutdown({
 的 request/connection drain；即使某个 hook 抛出异常，engine 的完整 `shutdown()` 仍会
 在 `finally` 中执行，其余已登记 hook 仍按登记顺序各执行一次，全部 hook 完成后第一个
 hook 异常继续向调用方传播。这样，单个失败的资源清理不会压掉后续独立清理，也不会让
-实例继续接收新流量或跳过底层连接结算。engine 自身的 `shutdown()` 若失败，仍按
-`finally` 语义优先暴露；当前不承诺并发 `shutdown()` 或关闭过程中动态登记 hook。
+实例继续接收新流量或跳过底层连接结算。engine 自身的 `shutdown()` 若失败，仍优先
+暴露。并发或稍后重复调用 `shutdown()` 时，只有第一个调用者执行这些阶段；其他调用者
+等待同一次结算并观察相同的成功或失败结果。shutdown 一旦开始，hook 集合即被冻结，
+之后调用 `onShutdown(...)` 会被拒绝。当前不承诺在 shutdown hook 内递归调用
+`app.shutdown()`。
 
 当前实现该分阶段能力的是明文 Native H1、显式实验 Native TLS H1/H2 socket shell，
 以及显式 cleartext Native H2 engine。明文 Native H1 与显式实验 Native TLS H1 会给
