@@ -33,6 +33,7 @@ public class RestClient {
     var _nativeTlsPoolMaxIdleMs: Int64 = 30000
     var _explicitHttpProxy: String = ""
     var _explicitHttpsProxy: String = ""
+    var _nativeHostOverrides = HashMap<String, String>()
     var _nativeH1Pool = NativeH1ClientConnectionPool(10)
     var _nativeH2Pool = NativeH2ClientConnectionPool(10)
     var _nativeTlsH1Pool = NativeTlsH1ConnectionPool(10)
@@ -171,6 +172,22 @@ public class RestClient {
     public func allowExperimentalTransport(enable!: Bool = true): RestClient {
         _allowExperimentalTransport = enable
         this
+    }
+
+    /// Routes one logical URL host to an explicit TCP connect host for
+    /// cleartext Native H1/H2 while preserving HTTP Host/:authority.
+    public func nativeHostOverride(logicalHost: String, connectHost: String): RestClient {
+        let logical = normalizeNativeHostOverrideLogicalHost(logicalHost)
+        let physical = normalizeNativeHostOverrideConnectHost(connectHost)
+        _nativeHostOverrides.add(logical, physical)
+        this
+    }
+
+    public func withNativeHostOverride(
+        logicalHost: String,
+        connectHost: String
+    ): RestClient {
+        nativeHostOverride(logicalHost, connectHost)
     }
 
     /// Enables the explicit Contract-backed TLS1.3 native client.
@@ -749,7 +766,8 @@ public class RestClient {
             nativeH1Pool: Some(_nativeH1Pool),
             nativeTlsConfig: _nativeTlsConfig,
             explicitHttpProxyConfigured: _explicitHttpProxy.size > 0,
-            explicitHttpsProxyConfigured: _explicitHttpsProxy.size > 0
+            explicitHttpsProxyConfigured: _explicitHttpsProxy.size > 0,
+            nativeHostOverrides: Some(_nativeHostOverrides)
         )
         builder
             .attachNativeH2Pool(_nativeH2Pool)

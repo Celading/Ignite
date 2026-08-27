@@ -175,6 +175,31 @@ let direct = RestClient(noProxy: true)
 - 当前仓内真实 wire 证明覆盖 HTTP absolute-form 与 no-proxy direct-form；HTTPS
   CONNECT、代理认证和跨平台环境变量矩阵仍是后续边界
 
+### Native cleartext endpoint override
+
+当部署系统已经为一个逻辑主机选定明确端点、但本机 DNS 暂时不可用时，可以只
+为 Ignite Native 明文 H1/H2 指定 TCP 建连主机，同时保留 URL 中的逻辑主机：
+
+```cangjie
+let client = RestClient(poolSize: 4)
+    .allowExperimentalTransport()
+    .preferTransportBackend("ignite-native-h1-client")
+    .nativeHostOverride("orders.internal", "10.0.12.34")
+
+let response = client.get("http://orders.internal:8080/health")
+```
+
+- TCP 连接会发往 `10.0.12.34:8080`，HTTP/1.1 `Host` 或 HTTP/2
+  `:authority` 仍为 `orders.internal:8080`
+- `request().nativeHostOverride(...)` 可覆盖 client 默认值；匹配按不区分大小写
+  的完整逻辑 host 进行，`logicalHost` 参数只填写 host，不包含 scheme 或路径
+- 连接池身份同时包含逻辑 origin 与显式 connect host，切换端点不会复用旧端点
+  的空闲连接
+- 该策略只对显式 Native cleartext H1/H2 生效；stdx 或 HTTPS 选择会在网络 I/O
+  前失败，不会静默忽略配置
+- 这不是系统 DNS resolver、TTL/cache、轮询、多地址 failover、IPv4/IPv6 选择或
+  服务发现实现；Native TLS/SNI endpoint override 也尚未纳入本能力
+
 ### Hook
 
 ```cangjie

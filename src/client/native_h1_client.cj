@@ -383,13 +383,14 @@ func sendNativeH1Request(
     bodyStreamLength: Int64,
     readTimeout: Duration,
     writeTimeout: Duration,
-    pool: NativeH1ClientConnectionPool
+    pool: NativeH1ClientConnectionPool,
+    connectHost!: String = ""
 ): ClientResponse {
     let target = parseNativeH1Target(url)
     if (target.scheme != "http") {
         throw Exception("native H1 cleartext transport requires http://")
     }
-    let origin = nativeH1PoolOrigin(target)
+    let origin = nativeH1PoolOriginForEndpoint(target, connectHost)
     let requestReusable = pool.enabled() && !nativeH1HeaderValueContains(headers, "connection", "close")
     var pooled: ?TcpSocket = None
     if (requestReusable) {
@@ -400,7 +401,7 @@ func sendNativeH1Request(
         case Some(existing) =>
             reused = true
             existing
-        case None => TcpSocket(target.host, target.port)
+        case None => TcpSocket(nativeH1ConnectHost(target, connectHost), target.port)
     }
     socket.readTimeout = Some(readTimeout)
     socket.writeTimeout = Some(writeTimeout)
@@ -856,6 +857,23 @@ func nativeH1PoolOrigin(target: NativeH1ClientTarget): String {
         return target.scheme + "://[" + host + "]:" + target.port.toString()
     }
     target.scheme + "://" + host + ":" + target.port.toString()
+}
+
+func nativeH1ConnectHost(target: NativeH1ClientTarget, connectHost: String): String {
+    let normalized = connectHost.trimAscii()
+    if (normalized.size > 0) { normalized } else { target.host }
+}
+
+func nativeH1PoolOriginForEndpoint(
+    target: NativeH1ClientTarget,
+    connectHost: String
+): String {
+    let origin = nativeH1PoolOrigin(target)
+    let normalized = connectHost.trimAscii().toAsciiLower()
+    if (normalized.size == 0 || normalized == target.host.toAsciiLower()) {
+        return origin
+    }
+    origin + "|connect=" + normalized
 }
 
 func parseNativeH1Port(portText: String): UInt16 {

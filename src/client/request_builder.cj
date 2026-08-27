@@ -36,6 +36,7 @@ public class RequestBuilder {
     let _defaultNativeTlsConfig: ?NativeTls13ClientConfig
     let _explicitHttpProxyConfigured: Bool
     let _explicitHttpsProxyConfigured: Bool
+    let _nativeHostOverrides: HashMap<String, String>
     let _captureObserveHook: ?ClientObserveHook
     let _captureTransportTouchpointHook: ?ClientTransportTouchpointHook
     let _builder: HttpRequestBuilder = HttpRequestBuilder()
@@ -78,7 +79,8 @@ public class RequestBuilder {
         nativeH1Pool!: ?NativeH1ClientConnectionPool = None,
         nativeTlsConfig!: ?NativeTls13ClientConfig = None,
         explicitHttpProxyConfigured!: Bool = false,
-        explicitHttpsProxyConfigured!: Bool = false
+        explicitHttpsProxyConfigured!: Bool = false,
+        nativeHostOverrides!: ?HashMap<String, String> = None
     ) {
         _client = client
         _baseUrl = baseUrl
@@ -103,6 +105,10 @@ public class RequestBuilder {
         _defaultNativeTlsConfig = nativeTlsConfig
         _explicitHttpProxyConfigured = explicitHttpProxyConfigured
         _explicitHttpsProxyConfigured = explicitHttpsProxyConfigured
+        _nativeHostOverrides = match (nativeHostOverrides) {
+            case Some(overrides) => cloneNativeHostOverrides(overrides)
+            case None => HashMap<String, String>()
+        }
         _captureObserveHook = captureObserveHook
         _captureTransportTouchpointHook = captureTransportTouchpointHook
         for ((k, v) in defaultHeaders) {
@@ -233,6 +239,25 @@ public class RequestBuilder {
     public func allowExperimentalTransport(enable!: Bool = true): RequestBuilder {
         _allowExperimentalTransportOverride = Some(enable)
         this
+    }
+
+    /// Overrides the TCP connect host for one logical URL host on this
+    /// cleartext Native H1/H2 request while preserving Host/:authority.
+    public func nativeHostOverride(
+        logicalHost: String,
+        connectHost: String
+    ): RequestBuilder {
+        let logical = normalizeNativeHostOverrideLogicalHost(logicalHost)
+        let physical = normalizeNativeHostOverrideConnectHost(connectHost)
+        _nativeHostOverrides.add(logical, physical)
+        this
+    }
+
+    public func withNativeHostOverride(
+        logicalHost: String,
+        connectHost: String
+    ): RequestBuilder {
+        nativeHostOverride(logicalHost, connectHost)
     }
 
     /// Enables the explicit Contract-backed TLS1.3 client for this request.
@@ -566,6 +591,15 @@ public class RequestBuilder {
                 "explicit client proxy policy is not supported by Native backends"
             )
         }
+        let initialNativeConnectHost = resolveNativeHostOverride(
+            _nativeHostOverrides,
+            urlForHost
+        )
+        validateNativeHostOverrideSelection(
+            urlForHost,
+            initialNativeConnectHost,
+            selectionDecision.selectedBackend
+        )
         notifyTransportTouchpoint(buildClientTransportTouchpoint(selectionDecision))
         let observeStart = MonoTime.now()
         let retryCfg = resolveRetryConfig()
@@ -645,6 +679,15 @@ public class RequestBuilder {
 
         while (true) {
             try {
+                let nativeConnectHost = resolveNativeHostOverride(
+                    _nativeHostOverrides,
+                    nativeRequestUrl
+                )
+                validateNativeHostOverrideSelection(
+                    nativeRequestUrl,
+                    nativeConnectHost,
+                    selectionDecision.selectedBackend
+                )
                 let resp = if (selectionDecision.selectedBackend == NATIVE_H1_CLIENT_BACKEND) {
                     if (_requestHooks.size > 0) {
                         throw Exception("native H1 client first slice does not support HttpRequestBuilder mutation hooks")
@@ -676,7 +719,8 @@ public class RequestBuilder {
                             nativeRequestBodyStreamLength,
                             _readTimeout,
                             _writeTimeout,
-                            _nativeH1Pool
+                            _nativeH1Pool,
+                            connectHost: nativeConnectHost
                         )
                     }
                 } else if (selectionDecision.selectedBackend == NATIVE_H2_CLIENT_BACKEND) {
@@ -709,7 +753,8 @@ public class RequestBuilder {
                             nativeRequestBody,
                             _readTimeout,
                             _writeTimeout,
-                            _nativeH2Pool
+                            _nativeH2Pool,
+                            connectHost: nativeConnectHost
                         )
                     }
                 } else {
@@ -1183,6 +1228,62 @@ public class RequestBuilder {
         out
     }
 
+}
+
+func normalizeNativeHostOverrideLogicalHost(value: String): String {
+    let normalized = value.trimAscii().toAsciiLower()
+    if (normalized.size == 0) {
+        throw IllegalArgumentException("native host override logicalHost must not be empty")
+    }
+    normalized
+}
+
+func normalizeNativeHostOverrideConnectHost(value: String): String {
+    let normalized = value.trimAscii()
+    if (normalized.size == 0) {
+        throw IllegalArgumentException("native host override connectHost must not be empty")
+    }
+    normalized
+}
+
+func cloneNativeHostOverrides(
+    input: HashMap<String, String>
+): HashMap<String, String> {
+    let out = HashMap<String, String>()
+    for ((logical, physical) in input) {
+        out.add(logical, physical)
+    }
+    out
+}
+
+func resolveNativeHostOverride(
+    overrides: HashMap<String, String>,
+    url: String
+): String {
+    if (overrides.size == 0) {
+        return ""
+    }
+    let target = parseNativeH1Target(url)
+    overrides.get(target.host.toAsciiLower()) ?? ""
+}
+
+func validateNativeHostOverrideSelection(
+    url: String,
+    connectHost: String,
+    backendId: String
+): Unit {
+    if (connectHost.size == 0) {
+        return
+    }
+    let target = parseNativeH1Target(url)
+    if (target.scheme != "http") {
+        throw Exception(
+            "native host override currently supports cleartext http targets only"
+        )
+    }
+    if (backendId != NATIVE_H1_CLIENT_BACKEND && backendId != NATIVE_H2_CLIENT_BACKEND) {
+        throw Exception("native host override requires a Native backend")
+    }
 }
 
 func parseRetryAfterValueMs(raw: String, maxDelayMs: Int64): Int64 {

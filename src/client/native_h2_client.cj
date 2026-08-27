@@ -665,14 +665,20 @@ func sendNativeH2Request(
     body: Array<UInt8>,
     readTimeout: Duration,
     writeTimeout: Duration,
-    pool: NativeH2ClientConnectionPool
+    pool: NativeH2ClientConnectionPool,
+    connectHost!: String = ""
 ): ClientResponse {
     let target = parseNativeH1Target(url)
-    let origin = nativeH1PoolOrigin(target)
+    let origin = nativeH1PoolOriginForEndpoint(target, connectHost)
     let pooled = pool.acquire(origin)
     let connection = match (pooled) {
         case Some(existing) => existing
-        case None => openNativeH2Connection(target, readTimeout, writeTimeout)
+        case None => openNativeH2Connection(
+            target,
+            readTimeout,
+            writeTimeout,
+            connectHost: connectHost
+        )
     }
     connection.socket.readTimeout = Some(readTimeout)
     connection.socket.writeTimeout = Some(writeTimeout)
@@ -765,9 +771,10 @@ func sendNativeH2RequestOverPooledTransport(
 func openNativeH2Connection(
     target: NativeH1ClientTarget,
     readTimeout: Duration,
-    writeTimeout: Duration
+    writeTimeout: Duration,
+    connectHost!: String = ""
 ): NativeH2PooledConnection {
-    let socket = TcpSocket(target.host, target.port)
+    let socket = TcpSocket(nativeH1ConnectHost(target, connectHost), target.port)
     socket.readTimeout = Some(readTimeout)
     socket.writeTimeout = Some(writeTimeout)
     try {
