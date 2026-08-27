@@ -10,6 +10,7 @@ CJC_BIN="${IGNITE_BUNDLE_CJC_BIN:-cjc}"
 GIT_BIN="${IGNITE_BUNDLE_GIT_BIN:-git}"
 ALLOW_DIRTY="${IGNITE_BUNDLE_ALLOW_DIRTY:-0}"
 OPENSSL_LIB="${IGNITE_BUNDLE_OPENSSL_LIB:-/opt/homebrew/opt/openssl@3/lib}"
+PROJECTION="source"
 
 usage() {
   cat <<'EOF'
@@ -20,14 +21,16 @@ Optional:
   --expected-target <id>   Exact native target (default: aarch64-apple-darwin)
   --output-dir <path>      New, non-existing result directory
   --openssl-lib <path>     Verified OpenSSL library directory for HapCLI child repair
+  --projection <mode>      source or center (default: source)
   -h, --help               Show this help
 
 The runner accepts a clean Git checkpoint, exports it to an isolated directory,
 normalizes the three known Preview Git dependencies to their center versions in
 that copy only, asks HapCLI/CJPM to validate the package, creates a test-free source
 archive, extracts it, and builds a minimal external consumer against the extracted
-package. The source archive retains non-test implementation files even when a
-center-bundle exclude currently names them, because source dependency closure wins.
+package. Source mode retains every non-test implementation file. Center mode
+applies the tracked package include/exclude projection and requires the extracted
+consumer build to prove that manifest's dependency closure.
 It does not edit cjpm.toml, upload a package, query public indexing, install a
 binary, sign an artifact, or certify another platform.
 EOF
@@ -62,6 +65,7 @@ while [[ "$#" -gt 0 ]]; do
     --expected-target) [[ "$#" -ge 2 ]] || exit 2; EXPECTED_TARGET="$2"; shift 2 ;;
     --output-dir) [[ "$#" -ge 2 ]] || exit 2; RUN_DIR="$2"; shift 2 ;;
     --openssl-lib) [[ "$#" -ge 2 ]] || exit 2; OPENSSL_LIB="$2"; shift 2 ;;
+    --projection) [[ "$#" -ge 2 ]] || exit 2; PROJECTION="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "[bundle-receipt] unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -74,6 +78,7 @@ done
   exit 2
 }
 [[ "${ALLOW_DIRTY}" == "0" || "${ALLOW_DIRTY}" == "1" ]] || { echo "[bundle-receipt] IGNITE_BUNDLE_ALLOW_DIRTY must be 0 or 1" >&2; exit 2; }
+[[ "${PROJECTION}" == "source" || "${PROJECTION}" == "center" ]] || { echo "[bundle-receipt] projection must be source or center" >&2; exit 2; }
 command -v "${HAP_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] HapCLI is unavailable: ${HAP_BIN}" >&2; exit 2; }
 command -v "${CJC_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] cjc is unavailable: ${CJC_BIN}" >&2; exit 2; }
 command -v "${GIT_BIN}" >/dev/null 2>&1 || { echo "[bundle-receipt] git is unavailable: ${GIT_BIN}" >&2; exit 2; }
@@ -124,6 +129,7 @@ mkdir "${SOURCE_DIR}" "${PACKAGE_PARENT}" "${EXTRACT_DIR}" "${CONSUMER_DIR}"
   echo "git_head=$(${GIT_BIN} -C "${ROOT}" rev-parse HEAD)"
   echo "git_branch=$(${GIT_BIN} -C "${ROOT}" branch --show-current)"
   echo "git_dirty_allowed=${ALLOW_DIRTY}"
+  echo "projection=${PROJECTION}"
   echo "openssl_lib=${OPENSSL_LIB}"
   echo "hap_bin=${HAP_BIN}"
   printf '%s\n' "${CJC_VERSION}"
@@ -132,6 +138,9 @@ mkdir "${SOURCE_DIR}" "${PACKAGE_PARENT}" "${EXTRACT_DIR}" "${CONSUMER_DIR}"
 ${GIT_BIN} -C "${ROOT}" archive HEAD | tar -xf - -C "${SOURCE_DIR}"
 ARCHIVE_PIPE=("${PIPESTATUS[@]}")
 [[ "${ARCHIVE_PIPE[0]}" -eq 0 && "${ARCHIVE_PIPE[1]}" -eq 0 ]] || fail_receipt "SOURCE_EXPORT_FAIL" "git archive export failed"
+if [[ "${ALLOW_DIRTY}" == "1" ]]; then
+  cp "${ROOT}/cjpm.toml" "${SOURCE_DIR}/cjpm.toml"
+fi
 
 normalize_dependency() {
   local name="$1"
@@ -160,13 +169,42 @@ PACKAGE_NAME="ignite-${VERSION}"
 PACKAGE_DIR="${PACKAGE_PARENT}/${PACKAGE_NAME}"
 mkdir "${PACKAGE_DIR}"
 
-{
-  echo "src/tests"
-  (
-    cd "${SOURCE_DIR}"
-    find src -type f \( -name '*_test.cj' -o -name '*_internal_test.cj' \) -print
-  )
-} | sort -u >"${RUN_DIR}/exclude-paths.txt"
+if [[ "${PROJECTION}" == "source" ]]; then
+  {
+    echo "src/tests"
+    (
+      cd "${SOURCE_DIR}"
+      find src -type f \( -name '*_test.cj' -o -name '*_internal_test.cj' \) -print
+    )
+  } | sort -u >"${RUN_DIR}/exclude-paths.txt"
+  ARTIFACT_SUFFIX="source"
+else
+  awk '
+    /^[[:space:]]*include[[:space:]]*=[[:space:]]*\[/ { in_include = 1 }
+    in_include {
+      rest = $0
+      while (match(rest, /"[^"]+"/)) {
+        print substr(rest, RSTART + 1, RLENGTH - 2)
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      if ($0 ~ /\]/) { exit }
+    }
+  ' "${SOURCE_DIR}/cjpm.toml" | sort -u >"${RUN_DIR}/include-paths.txt"
+  [[ "$(tr '\n' ' ' <"${RUN_DIR}/include-paths.txt")" == "LICENSE README.md src " ]] || fail_receipt "CENTER_PROJECTION_FAIL" "tracked include projection changed from the audited package shape"
+  awk '
+    /^[[:space:]]*exclude[[:space:]]*=[[:space:]]*\[/ { in_exclude = 1 }
+    in_exclude {
+      rest = $0
+      while (match(rest, /"[^"]+"/)) {
+        print substr(rest, RSTART + 1, RLENGTH - 2)
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      if ($0 ~ /\]/) { exit }
+    }
+  ' "${SOURCE_DIR}/cjpm.toml" | sort -u >"${RUN_DIR}/exclude-paths.txt"
+  [[ -s "${RUN_DIR}/exclude-paths.txt" ]] || fail_receipt "CENTER_PROJECTION_FAIL" "manifest exclude projection is empty or unreadable"
+  ARTIFACT_SUFFIX="center-projection"
+fi
 (
   cd "${SOURCE_DIR}"
   tar -cf - -X "${RUN_DIR}/exclude-paths.txt" cjpm.toml README.md LICENSE src
@@ -174,7 +212,7 @@ mkdir "${PACKAGE_DIR}"
 PACKAGE_PIPE=("${PIPESTATUS[@]}")
 [[ "${PACKAGE_PIPE[0]}" -eq 0 && "${PACKAGE_PIPE[1]}" -eq 0 ]] || fail_receipt "SOURCE_ARCHIVE_FAIL" "package include/exclude projection failed"
 
-ARTIFACT="${RUN_DIR}/${PACKAGE_NAME}-source.tar.gz"
+ARTIFACT="${RUN_DIR}/${PACKAGE_NAME}-${ARTIFACT_SUFFIX}.tar.gz"
 tar -czf "${ARTIFACT}" -C "${PACKAGE_PARENT}" "${PACKAGE_NAME}" || fail_receipt "SOURCE_ARCHIVE_FAIL" "tarball creation failed"
 tar -tzf "${ARTIFACT}" >"${RUN_DIR}/archive-members.txt" || fail_receipt "SOURCE_ARCHIVE_FAIL" "tarball listing failed"
 if grep -E '/(\.git|_helper|\.hapData|target|testdata|manual|scripts)(/|$)|/cjpm\.lock$|_test\.cj$|_internal_test\.cj$' "${RUN_DIR}/archive-members.txt" >/dev/null; then
@@ -236,12 +274,17 @@ fi
   echo "status=${STATUS}"
   echo "platform_id=${PLATFORM_ID}"
   echo "target=${EXPECTED_TARGET}"
+  echo "projection=${PROJECTION}"
   echo "git_head=$(${GIT_BIN} -C "${ROOT}" rev-parse HEAD)"
   echo "bundle_validation=PASS"
   echo "source_archive=PASS"
   echo "external_consumer_build=PASS"
   echo "artifact=${ARTIFACT}"
-  echo "center_manifest_dependency_closure=NOT_PROVEN"
+  if [[ "${PROJECTION}" == "center" ]]; then
+    echo "center_manifest_dependency_closure=PASS"
+  else
+    echo "center_manifest_dependency_closure=NOT_PROVEN"
+  fi
   echo "center_upload=NOT_EXECUTED"
   echo "public_index=NOT_QUERIED"
   echo "install_sign_device=NOT_EXECUTED"
@@ -250,6 +293,9 @@ fi
 {
   checksum_file "${RUN_DIR}/environment.txt"
   checksum_file "${RUN_DIR}/bundle.log"
+  if [[ -f "${RUN_DIR}/include-paths.txt" ]]; then
+    checksum_file "${RUN_DIR}/include-paths.txt"
+  fi
   checksum_file "${RUN_DIR}/archive-members.txt"
   checksum_file "${RUN_DIR}/artifact.sha256"
   checksum_file "${RUN_DIR}/consumer-build.log"

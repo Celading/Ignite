@@ -61,6 +61,9 @@ checkpoint 继续运行一键源码包验收：
 
 ```bash
 ./scripts/ci/run-bundle-receipt.sh
+
+# 按跟踪中的中心包 include/exclude 清单投影并验证依赖闭包
+./scripts/ci/run-bundle-receipt.sh --projection center
 ```
 
 这个入口不会改写仓内 `cjpm.toml`。它先用 `git archive` 导出精确提交，
@@ -70,12 +73,13 @@ checkpoint 继续运行一键源码包验收：
 `src/tests`、`*_test.cj` 和 `*_internal_test.cj`，再检查
 helper/target/test 残留、写入 SHA-256，最后解包并从独立最小项目通过
 path dependency 构建一个 `App()` 消费者。非测试实现优先保证源码依赖
-闭包；不能把中心 bundle manifest 中仍待审计的非测试排除规则原样套到
-源码 tarball，否则可能得到 CJPM 校验通过但消费者无法编译的归档。
+闭包。显式 `--projection center` 则严格应用仓内 package manifest 的排除
+清单，产出独立的 `center-projection` 归档；只有这个归档解包后外部消费者
+也能构建，结果才会写入 `center_manifest_dependency_closure=PASS`。
 
 `COMPLETE` 只证明该提交在当前 macOS arm64 主机上通过包校验、受控源码
 归档和解包后外部消费者构建；它不表示执行了中心仓上传、公开索引查询、
-中心 manifest 依赖闭包、安装、签名、设备启动或其他平台认证。HapCLI
+（源码模式下）中心 manifest 依赖闭包、安装、签名、设备启动或其他平台认证。HapCLI
 必须可用；OpenSSL 不在默认 Homebrew stable 路径时可传
 `--openssl-lib <path>`。
 

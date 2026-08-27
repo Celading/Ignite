@@ -45,6 +45,17 @@ case "${action}" in
     dependency_path="$(sed -n 's/.*ignite = { path = "\([^"]*\)" }.*/\1/p' cjpm.toml)"
     [[ -f "${dependency_path}/cjpm.toml" ]]
     [[ -d "${dependency_path}/src" ]]
+    for required in \
+      server_engine_legacy_closeout_diagnostics.cj \
+      server_engine_legacy_runtime_concurrency_gates.cj \
+      server_engine_legacy_default_flip_gates_01.cj \
+      server_engine_legacy_default_flip_gates_02.cj \
+      server_engine_legacy_default_path_gates_01.cj \
+      server_engine_legacy_default_path_gates_02.cj \
+      server_engine_legacy_default_path_gates_03.cj \
+      server_engine_legacy_default_path_gates_04.cj; do
+      [[ -f "${dependency_path}/src/${required}" ]]
+    done
     ;;
   *) exit 32 ;;
 esac
@@ -90,6 +101,21 @@ grep -q '^external_consumer_build=PASS$' "${SUCCESS_DIR}/result.txt"
 grep -q '^center_upload=NOT_EXECUTED$' "${SUCCESS_DIR}/result.txt"
 grep -q 'ignite-0.8.17/cjpm.toml' "${SUCCESS_DIR}/archive-members.txt"
 ! grep -Eq '/(manual|testdata|scripts|target|_helper|\.git)(/|$)' "${SUCCESS_DIR}/archive-members.txt"
+
+CENTER_SUCCESS_DIR="${SELFTEST_ROOT}/center-success"
+IGNITE_BUNDLE_ALLOW_DIRTY=1 \
+IGNITE_BUNDLE_CJC_BIN="${MOCK_CJC}" \
+IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
+  "${RUNNER}" --projection center --output-dir "${CENTER_SUCCESS_DIR}"
+
+[[ -f "${CENTER_SUCCESS_DIR}/SELFTEST_COMPLETE" ]]
+[[ -f "${CENTER_SUCCESS_DIR}/ignite-0.8.17-center-projection.tar.gz" ]]
+[[ -f "${CENTER_SUCCESS_DIR}/include-paths.txt" ]]
+[[ "$(tr '\n' ' ' <"${CENTER_SUCCESS_DIR}/include-paths.txt")" == "LICENSE README.md src " ]]
+grep -q '^projection=center$' "${CENTER_SUCCESS_DIR}/result.txt"
+grep -q '^center_manifest_dependency_closure=PASS$' "${CENTER_SUCCESS_DIR}/result.txt"
+grep -q '^center_upload=NOT_EXECUTED$' "${CENTER_SUCCESS_DIR}/result.txt"
+! grep -Eq '/(manual|testdata|scripts|target|_helper|\.git)(/|$)' "${CENTER_SUCCESS_DIR}/archive-members.txt"
 
 FAILURE_DIR="${SELFTEST_ROOT}/failure"
 set +e
