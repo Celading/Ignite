@@ -4,7 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT="${IGNITE_NATIVE_TLS_POOL_OUT:-/tmp/ignite-native-tls-pool-hardening}"
 TURNS="${IGNITE_NATIVE_TLS_POOL_TURNS:-512}"
+THREAD_SETTLE_ALLOWANCE="${IGNITE_NATIVE_TLS_POOL_THREAD_SETTLE_ALLOWANCE:-1}"
 CURRENT_PID=""
+
+[[ "${THREAD_SETTLE_ALLOWANCE}" =~ ^[0-9]+$ ]] || {
+  echo "[native-tls-pool] IGNITE_NATIVE_TLS_POOL_THREAD_SETTLE_ALLOWANCE must be a non-negative integer" >&2
+  exit 2
+}
 
 mkdir -p "${OUT}"
 : > "${OUT}/summary.txt"
@@ -69,6 +75,19 @@ process_lsof_snapshot() {
   lsof -nP -p "${pid}" > "${file}" 2>/dev/null || true
 }
 
+process_thread_count() {
+  local pid="$1"
+  local value=""
+  if [[ -d "/proc/${pid}/task" ]]; then
+    value="$(find "/proc/${pid}/task" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
+  elif [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]]; then
+    value="$(ps -M "${pid}" 2>/dev/null | awk 'NR > 1 { count += 1 } END { print count + 0 }')"
+  else
+    value="$(ps -o nlwp= -p "${pid}" 2>/dev/null | tr -d ' ' || true)"
+  fi
+  printf '%s\n' "${value:-0}"
+}
+
 run_profile() {
   local heap="$1"
   local log="${OUT}/test-${heap}.log"
@@ -98,25 +117,33 @@ run_profile() {
   local settled_rss=0
   local settled_fd=0
   local settled_tcp=0
+  local peak_thread=0
+  local baseline_thread=0
+  local settled_thread=0
   local baseline_sampled=0
   local proof_sampled=0
   while kill -0 "${CURRENT_PID}" 2>/dev/null; do
     local test_pid
     test_pid="$(client_test_pid "${CURRENT_PID}")"
     if [[ -n "${test_pid}" ]]; then
-      local rss fd tcp
+      local rss fd tcp thread
       rss="$(process_rss_kib "${test_pid}")"
       fd="$(process_lsof_count fd "${test_pid}")"
       tcp="$(process_lsof_count tcp "${test_pid}")"
+      thread="$(process_thread_count "${test_pid}")"
       [[ "${rss}" -gt "${peak_rss}" ]] && peak_rss="${rss}"
       [[ "${fd}" -gt "${peak_fd}" ]] && peak_fd="${fd}"
       [[ "${tcp}" -gt "${peak_tcp}" ]] && peak_tcp="${tcp}"
+      if [[ "${thread}" =~ ^[0-9]+$ ]] && [[ "${thread}" -gt "${peak_thread}" ]]; then
+        peak_thread="${thread}"
+      fi
       if [[ "${baseline_sampled}" == "0" ]] && [[ -f "${start_marker}" ]]; then
         # The marker may appear while the preceding lsof calls are running.
         # Resample after observing it so baseline is not a pre-marker snapshot.
         baseline_rss="$(process_rss_kib "${test_pid}")"
         baseline_fd="$(process_lsof_count fd "${test_pid}")"
         baseline_tcp="$(process_lsof_count tcp "${test_pid}")"
+        baseline_thread="$(process_thread_count "${test_pid}")"
         process_lsof_snapshot "${test_pid}" "${OUT}/baseline-lsof-${heap}.txt"
         baseline_sampled=1
       fi
@@ -125,6 +152,7 @@ run_profile() {
         settled_rss="$(process_rss_kib "${test_pid}")"
         settled_fd="$(process_lsof_count fd "${test_pid}")"
         settled_tcp="$(process_lsof_count tcp "${test_pid}")"
+        settled_thread="$(process_thread_count "${test_pid}")"
         process_lsof_snapshot "${test_pid}" "${OUT}/settled-lsof-${heap}.txt"
         proof_sampled=1
       fi
@@ -141,14 +169,16 @@ run_profile() {
     settled_rss=0
     settled_fd=0
     settled_tcp=0
+    settled_thread=0
   fi
-  local result="heap=${heap} status=${status} turnsPerProtocol=${TURNS} metricScope=ignite.client baselineRssKiB=${baseline_rss} peakRssKiB=${peak_rss} settledRssKiB=${settled_rss} baselineFd=${baseline_fd} peakFd=${peak_fd} settledFd=${settled_fd} baselineTcp=${baseline_tcp} peakTcp=${peak_tcp} settledTcp=${settled_tcp}"
+  local result="heap=${heap} status=${status} turnsPerProtocol=${TURNS} metricScope=ignite.client baselineRssKiB=${baseline_rss} peakRssKiB=${peak_rss} settledRssKiB=${settled_rss} baselineFd=${baseline_fd} peakFd=${peak_fd} settledFd=${settled_fd} baselineTcp=${baseline_tcp} peakTcp=${peak_tcp} settledTcp=${settled_tcp} baselineThread=${baseline_thread} peakThread=${peak_thread} settledThread=${settled_thread} threadSettleAllowance=${THREAD_SETTLE_ALLOWANCE}"
   printf '%s\n' "${result}" | tee -a "${OUT}/summary.txt"
   printf '%s\n' "proof=${proof}" | tee -a "${OUT}/summary.txt"
   if [[ "${status}" != "0" ]] || [[ -z "${proof}" ]] || \
      [[ "${baseline_sampled}" != "1" ]] || [[ "${proof_sampled}" != "1" ]] || \
      [[ "${settled_fd}" -gt "${baseline_fd}" ]] || \
-     [[ "${settled_tcp}" -gt "${baseline_tcp}" ]]; then
+     [[ "${settled_tcp}" -gt "${baseline_tcp}" ]] || \
+     [[ "${settled_thread}" -gt $((baseline_thread + THREAD_SETTLE_ALLOWANCE)) ]]; then
     tail -120 "${log}" >&2
     return 1
   fi

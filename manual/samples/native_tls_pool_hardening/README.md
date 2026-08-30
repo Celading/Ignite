@@ -14,10 +14,17 @@ Defaults:
 - output: `/tmp/ignite-native-tls-pool-hardening/summary.txt`.
 
 The probe records exact test success and baseline/peak/settled RSS, descriptor,
-and TCP counts for the single `ignite.client` unittest process. The internal
+TCP, and thread counts for the single `ignite.client` unittest process. The internal
 test also requires both pools to report one opened session, repeated reuse, one
 retirement on close, and zero idle sessions after settlement.
 
 This is a bounded local hardening receipt, not a multi-hour, browser,
 cross-platform, LTS, TLS1.2, resumption, mTLS, system-CA, or public H2
 multiplexing claim.
+
+The receipt fails if settled FD or TCP counts remain above baseline, or if the
+settled thread count exceeds baseline by more than one. The single-thread
+default allowance covers the observed lazy runtime network worker and is
+recorded in every result line; override it with
+`IGNITE_NATIVE_TLS_POOL_THREAD_SETTLE_ALLOWANCE` when a stricter host baseline
+is known.

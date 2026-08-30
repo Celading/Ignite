@@ -4,7 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT="${IGNITE_HQ0856_OUT:-/tmp/ignite-hq0856-small-heap}"
 ROUNDS="${IGNITE_HQ0856_ROUNDS:-40}"
+THREAD_SETTLE_ALLOWANCE="${IGNITE_HQ0856_THREAD_SETTLE_ALLOWANCE:-1}"
 CURRENT_PID=""
+
+[[ "${THREAD_SETTLE_ALLOWANCE}" =~ ^[0-9]+$ ]] || {
+  echo "[hq0856] IGNITE_HQ0856_THREAD_SETTLE_ALLOWANCE must be a non-negative integer" >&2
+  exit 2
+}
 
 mkdir -p "${OUT}"
 : > "${OUT}/summary.txt"
@@ -47,6 +53,19 @@ measure_tcp_count() {
   printf '%s\n' "${value}"
 }
 
+measure_thread_count() {
+  local pid="$1"
+  local value=""
+  if [[ -d "/proc/${pid}/task" ]]; then
+    value="$(find "/proc/${pid}/task" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
+  elif [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]]; then
+    value="$(ps -M "${pid}" 2>/dev/null | awk 'NR > 1 { count += 1 } END { print count + 0 }')"
+  else
+    value="$(ps -o nlwp= -p "${pid}" 2>/dev/null | tr -d ' ' || true)"
+  fi
+  printf '%s\n' "${value:-unavailable}"
+}
+
 wait_ready() {
   local base="$1"
   local attempts=0
@@ -85,6 +104,27 @@ run_profile() {
     return 1
   fi
 
+  # Readiness exercises only the short polling path. Prime the same concurrent
+  # delayed-request shape used by the measured window before taking the thread
+  # baseline so lazily initialized runtime workers are not classified as
+  # retained load.
+  curl -fsS --http1.1 --max-time 3 "${base}/hold" >/dev/null &
+  local warm_hold_one="$!"
+  curl -fsS --http1.1 --max-time 3 "${base}/hold" >/dev/null &
+  local warm_hold_two="$!"
+  local warm_status=0
+  curl -fsS --http1.1 --max-time 3 "${base}/poll" >/dev/null || warm_status=1
+  curl -fsS --http1.1 --max-time 3 "${base}/large" >/dev/null || warm_status=1
+  wait "${warm_hold_one}" || warm_status=1
+  wait "${warm_hold_two}" || warm_status=1
+  curl -fsS --http1.1 --max-time 3 "${base}/metrics" >/dev/null || warm_status=1
+  if [[ "${warm_status}" != "0" ]]; then
+    echo "[hq0856] warm-up failed heap=${heap}" >&2
+    tail -80 "${log}" >&2
+    return 1
+  fi
+  sleep 1
+
   local rss_before
   local rss_peak
   local rss_after
@@ -92,10 +132,15 @@ run_profile() {
   local fd_after
   local tcp_before
   local tcp_after
+  local thread_before
+  local thread_peak
+  local thread_after
   rss_before="$(measure_rss_kib "${CURRENT_PID}")"
   rss_peak="${rss_before}"
   fd_before="$(measure_fd_count "${CURRENT_PID}")"
   tcp_before="$(measure_tcp_count "${CURRENT_PID}")"
+  thread_before="$(measure_thread_count "${CURRENT_PID}")"
+  thread_peak="${thread_before}"
 
   local round=0
   while [[ "${round}" -lt "${ROUNDS}" ]]; do
@@ -122,36 +167,52 @@ run_profile() {
     if [[ "${current_rss}" -gt "${rss_peak}" ]]; then
       rss_peak="${current_rss}"
     fi
+    local current_threads
+    current_threads="$(measure_thread_count "${CURRENT_PID}")"
+    if [[ "${current_threads}" =~ ^[0-9]+$ && "${thread_peak}" =~ ^[0-9]+$ ]] && \
+       [[ "${current_threads}" -gt "${thread_peak}" ]]; then
+      thread_peak="${current_threads}"
+    fi
     round=$((round + 1))
   done
 
   sleep 1
   local endpoint_snapshot
-  local settled_snapshot
+  local last_async_snapshot
   endpoint_snapshot="$(curl -fsS --http1.1 --max-time 3 "${base}/metrics")"
   sleep 1
-  settled_snapshot="$(grep '\[hq0856-runtime\].*\"requestQueueDepth\":0}' "${log}" | tail -1 || true)"
+  last_async_snapshot="$(grep '\[hq0856-runtime\].*\"requestQueueDepth\":0}' "${log}" | tail -1 || true)"
   rss_after="$(measure_rss_kib "${CURRENT_PID}")"
   fd_after="$(measure_fd_count "${CURRENT_PID}")"
   tcp_after="$(measure_tcp_count "${CURRENT_PID}")"
+  thread_after="$(measure_thread_count "${CURRENT_PID}")"
 
   local error_count
   error_count="$(wc -l < "${errors_file}" | tr -d ' ')"
   local request_count=$((ROUNDS * 11))
   local result
-  result="heap=${heap} requests=${request_count} errors=${error_count} rssBeforeKiB=${rss_before} rssPeakKiB=${rss_peak} rssAfterKiB=${rss_after} fdBefore=${fd_before} fdAfter=${fd_after} tcpBefore=${tcp_before} tcpAfter=${tcp_after}"
+  result="heap=${heap} requests=${request_count} errors=${error_count} rssBeforeKiB=${rss_before} rssPeakKiB=${rss_peak} rssAfterKiB=${rss_after} fdBefore=${fd_before} fdAfter=${fd_after} tcpBefore=${tcp_before} tcpAfter=${tcp_after} threadBefore=${thread_before} threadPeak=${thread_peak} threadAfter=${thread_after} threadSettleAllowance=${THREAD_SETTLE_ALLOWANCE}"
   printf '%s\n' "${result}" | tee -a "${OUT}/summary.txt"
   printf '%s\n' "endpointSnapshot=${endpoint_snapshot}" | tee -a "${OUT}/summary.txt"
-  printf '%s\n' "settledSnapshot=${settled_snapshot}" | tee -a "${OUT}/summary.txt"
+  printf '%s\n' "lastAsyncSnapshot=${last_async_snapshot}" | tee -a "${OUT}/summary.txt"
 
   if [[ "${error_count}" != "0" ]]; then
     echo "[hq0856] request errors observed heap=${heap}" >&2
     return 1
   fi
-  if [[ "${settled_snapshot}" != *'"selectedBackend":"ignite-native-h1"'* ]] ||
-     [[ "${settled_snapshot}" != *'"activeConnections":0'* ]] ||
-     [[ "${settled_snapshot}" != *'"activeKeepAliveConnections":0'* ]] ||
-     [[ "${settled_snapshot}" != *'"inFlightRequests":0'* ]]; then
+  if [[ "${thread_before}" =~ ^[0-9]+$ && "${thread_after}" =~ ^[0-9]+$ ]] && \
+     [[ "${thread_after}" -gt $((thread_before + THREAD_SETTLE_ALLOWANCE)) ]]; then
+    echo "[hq0856] thread count exceeded settle allowance heap=${heap} before=${thread_before} after=${thread_after} allowance=${THREAD_SETTLE_ALLOWANCE}" >&2
+    return 1
+  fi
+  # The metrics request observes itself, so a settled server reports exactly
+  # one active/in-flight request here. The asynchronous log snapshot remains
+  # receipt evidence but is not used as a timing-sensitive gate.
+  if [[ "${endpoint_snapshot}" != *'"selectedBackend":"ignite-native-h1"'* ]] ||
+     [[ "${endpoint_snapshot}" != *'"activeConnections":1'* ]] ||
+     [[ "${endpoint_snapshot}" != *'"activeKeepAliveConnections":0'* ]] ||
+     [[ "${endpoint_snapshot}" != *'"inFlightRequests":1'* ]] ||
+     [[ "${endpoint_snapshot}" != *'"requestQueueDepth":0'* ]]; then
     echo "[hq0856] runtime counters did not settle heap=${heap}" >&2
     return 1
   fi
