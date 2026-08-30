@@ -8,10 +8,14 @@ THREAD_SETTLE_ALLOWANCE="${IGNITE_HQ0856_THREAD_SETTLE_ALLOWANCE:-1}"
 THREAD_STABLE_SAMPLES="${IGNITE_HQ0856_THREAD_STABLE_SAMPLES:-3}"
 THREAD_MAX_ATTEMPTS="${IGNITE_HQ0856_THREAD_MAX_ATTEMPTS:-12}"
 THREAD_SAMPLE_INTERVAL_SECONDS="${IGNITE_HQ0856_THREAD_SAMPLE_INTERVAL_SECONDS:-0.25}"
+THREAD_IDENTITY_DIAGNOSTIC="${IGNITE_HQ0856_THREAD_IDENTITY_DIAGNOSTIC:-0}"
+HEAP_PROFILE="${IGNITE_HQ0856_HEAP_PROFILE:-both}"
 CURRENT_PID=""
 
 # shellcheck source=/dev/null
 source "${ROOT}/manual/samples/native_h1_small_heap_hardening/thread_quiescence.sh"
+# shellcheck source=/dev/null
+source "${ROOT}/manual/samples/native_h1_small_heap_hardening/thread_identity.sh"
 
 [[ "${THREAD_SETTLE_ALLOWANCE}" =~ ^[0-9]+$ ]] || {
   echo "[hq0856] IGNITE_HQ0856_THREAD_SETTLE_ALLOWANCE must be a non-negative integer" >&2
@@ -27,6 +31,14 @@ source "${ROOT}/manual/samples/native_h1_small_heap_hardening/thread_quiescence.
 }
 [[ "${THREAD_SAMPLE_INTERVAL_SECONDS}" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
   echo "[hq0856] IGNITE_HQ0856_THREAD_SAMPLE_INTERVAL_SECONDS must be non-negative" >&2
+  exit 2
+}
+[[ "${THREAD_IDENTITY_DIAGNOSTIC}" == "0" || "${THREAD_IDENTITY_DIAGNOSTIC}" == "1" ]] || {
+  echo "[hq0856] IGNITE_HQ0856_THREAD_IDENTITY_DIAGNOSTIC must be 0 or 1" >&2
+  exit 2
+}
+[[ "${HEAP_PROFILE}" == "both" || "${HEAP_PROFILE}" == "256mb" || "${HEAP_PROFILE}" == "512mb" ]] || {
+  echo "[hq0856] IGNITE_HQ0856_HEAP_PROFILE must be both, 256mb or 512mb" >&2
   exit 2
 }
 
@@ -122,6 +134,18 @@ run_profile() {
     return 1
   fi
 
+  local identity_readiness="unavailable"
+  local identity_warmup="unavailable"
+  local identity_load="unavailable"
+  local identity_settled="unavailable"
+  if [[ "${THREAD_IDENTITY_DIAGNOSTIC}" == "1" ]]; then
+    if ! identity_readiness="$(hq0856_capture_thread_identity_snapshot "${CURRENT_PID}" \
+        "readiness-${heap}" "${OUT}")"; then
+      echo "[hq0856] readiness thread identity unavailable heap=${heap}" >&2
+      return 1
+    fi
+  fi
+
   # Readiness exercises only the short polling path. Prime the same concurrent
   # delayed-request shape used by the measured window before taking the thread
   # baseline so lazily initialized runtime workers are not classified as
@@ -168,6 +192,17 @@ run_profile() {
   fi
   read -r thread_before thread_before_attempts <<<"${thread_observation}"
   thread_peak="${thread_before}"
+  if [[ "${THREAD_IDENTITY_DIAGNOSTIC}" == "1" ]]; then
+    if ! identity_warmup="$(hq0856_capture_thread_identity_snapshot "${CURRENT_PID}" \
+        "warmup-${heap}" "${OUT}")"; then
+      echo "[hq0856] warm-up thread identity unavailable heap=${heap}" >&2
+      return 1
+    fi
+    hq0856_diff_thread_identity_snapshots "readiness" "warmup" \
+      "${OUT}/thread-identity-readiness-${heap}.tsv" \
+      "${OUT}/thread-identity-warmup-${heap}.tsv" \
+      "${OUT}/thread-identity-readiness-to-warmup-${heap}.tsv"
+  fi
 
   local round=0
   while [[ "${round}" -lt "${ROUNDS}" ]]; do
@@ -204,6 +239,17 @@ run_profile() {
   done
 
   sleep 1
+  if [[ "${THREAD_IDENTITY_DIAGNOSTIC}" == "1" ]]; then
+    if ! identity_load="$(hq0856_capture_thread_identity_snapshot "${CURRENT_PID}" \
+        "load-${heap}" "${OUT}")"; then
+      echo "[hq0856] load thread identity unavailable heap=${heap}" >&2
+      return 1
+    fi
+    hq0856_diff_thread_identity_snapshots "warmup" "load" \
+      "${OUT}/thread-identity-warmup-${heap}.tsv" \
+      "${OUT}/thread-identity-load-${heap}.tsv" \
+      "${OUT}/thread-identity-warmup-to-load-${heap}.tsv"
+  fi
   local endpoint_snapshot
   local last_async_snapshot
   endpoint_snapshot="$(curl -fsS --http1.1 --max-time 3 "${base}/metrics")"
@@ -219,6 +265,17 @@ run_profile() {
     return 1
   fi
   read -r thread_after thread_after_attempts <<<"${thread_observation}"
+  if [[ "${THREAD_IDENTITY_DIAGNOSTIC}" == "1" ]]; then
+    if ! identity_settled="$(hq0856_capture_thread_identity_snapshot "${CURRENT_PID}" \
+        "settled-${heap}" "${OUT}")"; then
+      echo "[hq0856] settled thread identity unavailable heap=${heap}" >&2
+      return 1
+    fi
+    hq0856_diff_thread_identity_snapshots "load" "settled" \
+      "${OUT}/thread-identity-load-${heap}.tsv" \
+      "${OUT}/thread-identity-settled-${heap}.tsv" \
+      "${OUT}/thread-identity-load-to-settled-${heap}.tsv"
+  fi
 
   local error_count
   error_count="$(wc -l < "${errors_file}" | tr -d ' ')"
@@ -228,6 +285,9 @@ run_profile() {
   printf '%s\n' "${result}" | tee -a "${OUT}/summary.txt"
   printf '%s\n' "endpointSnapshot=${endpoint_snapshot}" | tee -a "${OUT}/summary.txt"
   printf '%s\n' "lastAsyncSnapshot=${last_async_snapshot}" | tee -a "${OUT}/summary.txt"
+  if [[ "${THREAD_IDENTITY_DIAGNOSTIC}" == "1" ]]; then
+    printf '%s\n' "threadIdentityDiagnostic=sample-v1 heap=${heap} readiness=${identity_readiness} warmup=${identity_warmup} load=${identity_load} settled=${identity_settled}" | tee -a "${OUT}/summary.txt"
+  fi
 
   if [[ "${error_count}" != "0" ]]; then
     echo "[hq0856] request errors observed heap=${heap}" >&2
@@ -261,7 +321,13 @@ if [[ "${IGNITE_HQ0856_SKIP_BUILD:-0}" != "1" ]]; then
 else
   echo "[hq0856] skipping package build; using the caller-verified target tree"
 fi
-run_profile "256mb" 18893
-run_profile "512mb" 18894
+case "${HEAP_PROFILE}" in
+  both)
+    run_profile "256mb" 18893
+    run_profile "512mb" 18894
+    ;;
+  256mb) run_profile "256mb" 18893 ;;
+  512mb) run_profile "512mb" 18894 ;;
+esac
 
 echo "[hq0856] receipt=${OUT}/summary.txt"
