@@ -5,10 +5,28 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT="${IGNITE_HQ0856_OUT:-/tmp/ignite-hq0856-small-heap}"
 ROUNDS="${IGNITE_HQ0856_ROUNDS:-40}"
 THREAD_SETTLE_ALLOWANCE="${IGNITE_HQ0856_THREAD_SETTLE_ALLOWANCE:-1}"
+THREAD_STABLE_SAMPLES="${IGNITE_HQ0856_THREAD_STABLE_SAMPLES:-3}"
+THREAD_MAX_ATTEMPTS="${IGNITE_HQ0856_THREAD_MAX_ATTEMPTS:-12}"
+THREAD_SAMPLE_INTERVAL_SECONDS="${IGNITE_HQ0856_THREAD_SAMPLE_INTERVAL_SECONDS:-0.25}"
 CURRENT_PID=""
+
+# shellcheck source=/dev/null
+source "${ROOT}/manual/samples/native_h1_small_heap_hardening/thread_quiescence.sh"
 
 [[ "${THREAD_SETTLE_ALLOWANCE}" =~ ^[0-9]+$ ]] || {
   echo "[hq0856] IGNITE_HQ0856_THREAD_SETTLE_ALLOWANCE must be a non-negative integer" >&2
+  exit 2
+}
+[[ "${THREAD_STABLE_SAMPLES}" =~ ^[0-9]+$ && "${THREAD_STABLE_SAMPLES}" -ge 2 ]] || {
+  echo "[hq0856] IGNITE_HQ0856_THREAD_STABLE_SAMPLES must be an integer >= 2" >&2
+  exit 2
+}
+[[ "${THREAD_MAX_ATTEMPTS}" =~ ^[0-9]+$ && "${THREAD_MAX_ATTEMPTS}" -ge "${THREAD_STABLE_SAMPLES}" ]] || {
+  echo "[hq0856] IGNITE_HQ0856_THREAD_MAX_ATTEMPTS must be >= stable samples" >&2
+  exit 2
+}
+[[ "${THREAD_SAMPLE_INTERVAL_SECONDS}" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
+  echo "[hq0856] IGNITE_HQ0856_THREAD_SAMPLE_INTERVAL_SECONDS must be non-negative" >&2
   exit 2
 }
 
@@ -133,13 +151,22 @@ run_profile() {
   local tcp_before
   local tcp_after
   local thread_before
+  local thread_before_attempts
   local thread_peak
   local thread_after
+  local thread_after_attempts
+  local thread_observation
   rss_before="$(measure_rss_kib "${CURRENT_PID}")"
   rss_peak="${rss_before}"
   fd_before="$(measure_fd_count "${CURRENT_PID}")"
   tcp_before="$(measure_tcp_count "${CURRENT_PID}")"
-  thread_before="$(measure_thread_count "${CURRENT_PID}")"
+  if ! thread_observation="$(hq0856_measure_thread_quiescence "${CURRENT_PID}" \
+      before "${OUT}/thread-before-${heap}.tsv" "${THREAD_STABLE_SAMPLES}" \
+      "${THREAD_MAX_ATTEMPTS}" "${THREAD_SAMPLE_INTERVAL_SECONDS}")"; then
+    echo "[hq0856] thread baseline did not quiesce heap=${heap}" >&2
+    return 1
+  fi
+  read -r thread_before thread_before_attempts <<<"${thread_observation}"
   thread_peak="${thread_before}"
 
   local round=0
@@ -185,13 +212,19 @@ run_profile() {
   rss_after="$(measure_rss_kib "${CURRENT_PID}")"
   fd_after="$(measure_fd_count "${CURRENT_PID}")"
   tcp_after="$(measure_tcp_count "${CURRENT_PID}")"
-  thread_after="$(measure_thread_count "${CURRENT_PID}")"
+  if ! thread_observation="$(hq0856_measure_thread_quiescence "${CURRENT_PID}" \
+      after "${OUT}/thread-after-${heap}.tsv" "${THREAD_STABLE_SAMPLES}" \
+      "${THREAD_MAX_ATTEMPTS}" "${THREAD_SAMPLE_INTERVAL_SECONDS}")"; then
+    echo "[hq0856] settled thread count did not quiesce heap=${heap}" >&2
+    return 1
+  fi
+  read -r thread_after thread_after_attempts <<<"${thread_observation}"
 
   local error_count
   error_count="$(wc -l < "${errors_file}" | tr -d ' ')"
   local request_count=$((ROUNDS * 11))
   local result
-  result="heap=${heap} requests=${request_count} errors=${error_count} rssBeforeKiB=${rss_before} rssPeakKiB=${rss_peak} rssAfterKiB=${rss_after} fdBefore=${fd_before} fdAfter=${fd_after} tcpBefore=${tcp_before} tcpAfter=${tcp_after} threadBefore=${thread_before} threadPeak=${thread_peak} threadAfter=${thread_after} threadSettleAllowance=${THREAD_SETTLE_ALLOWANCE}"
+  result="heap=${heap} requests=${request_count} errors=${error_count} rssBeforeKiB=${rss_before} rssPeakKiB=${rss_peak} rssAfterKiB=${rss_after} fdBefore=${fd_before} fdAfter=${fd_after} tcpBefore=${tcp_before} tcpAfter=${tcp_after} threadBefore=${thread_before} threadPeak=${thread_peak} threadAfter=${thread_after} threadSettleAllowance=${THREAD_SETTLE_ALLOWANCE} threadSampling=consecutive-equal-v1 threadStableSamples=${THREAD_STABLE_SAMPLES} threadMaxAttempts=${THREAD_MAX_ATTEMPTS} threadSampleIntervalSeconds=${THREAD_SAMPLE_INTERVAL_SECONDS} threadBeforeAttempts=${thread_before_attempts} threadAfterAttempts=${thread_after_attempts}"
   printf '%s\n' "${result}" | tee -a "${OUT}/summary.txt"
   printf '%s\n' "endpointSnapshot=${endpoint_snapshot}" | tee -a "${OUT}/summary.txt"
   printf '%s\n' "lastAsyncSnapshot=${last_async_snapshot}" | tee -a "${OUT}/summary.txt"
