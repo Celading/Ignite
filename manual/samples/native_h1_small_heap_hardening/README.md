@@ -27,12 +27,23 @@ worker initialization and is recorded in every result line; override it with
 Thread counts come from `/proc/<pid>/task`, macOS `ps -M <pid>`, or `ps nlwp`,
 depending on the host.
 
-The baseline is taken only after one bounded warm-up with the same concurrent
-delayed-request shape plus polling, prepared-response, and metrics paths.
-Warm-up traffic is excluded from the reported request window. The direct
-metrics settlement gate expects one active/in-flight request because the
-metrics request observes itself; asynchronous log snapshots remain evidence,
-not a timing-sensitive gate.
+The baseline is taken only after bounded warm-up windows that use the same
+per-round request shape as the measured window: two concurrent delayed
+requests, eight polling requests, and one prepared large response. Each
+warm-up window defaults to the measured round count. The probe requires two
+consecutive windows to quiesce at the same thread count, stops after four
+windows if they do not converge, and refuses a warm-up round count below the
+measured count. These bounds are receipt-visible through
+`warmupRoundsPerWindow`, `warmupWindows`, `warmupRequests`, and
+`warmupBaselineMatch`; warm-up traffic is excluded from `requests`.
+
+The metrics path is primed once before the equivalent-load windows. Its final
+settlement gate expects one active/in-flight request because the metrics
+request observes itself; asynchronous log snapshots remain evidence, not a
+timing-sensitive gate. The convergence policy can be tightened with
+`IGNITE_HQ0856_WARMUP_STABLE_WINDOWS` and
+`IGNITE_HQ0856_WARMUP_MAX_WINDOWS`, but the maximum stays bounded at eight
+windows.
 
 If `cjpm build` has already passed in the same target tree and hosted
 dependencies are temporarily unavailable, set `IGNITE_HQ0856_SKIP_BUILD=1`.
