@@ -36,6 +36,27 @@ WARN [HttpEngineConn1#readRequest] exception: ConnectionException: Socket is clo
 
 这份分类不是 stdx 日志级别修复；当前 0800 代码只提供诊断口径和明确的自研传输边界，不会在框架层静默吞掉未知传输异常。
 
+### 开发期长窗口稳定性回执
+
+维护者需要重复验证 Native H1、Native TLS H1/H2、Native H2 连接回收与
+Client 故障路径时，可以使用带资源保护和阶段日志的时长控制器：
+
+```bash
+bash scripts/ci/run-long-window-stability-receipt.sh \
+  --output-dir /tmp/ignite-stability-1h \
+  --duration-seconds 3600 \
+  --min-cycles 2
+```
+
+控制器只编译一次，之后重复执行完整四阶段循环；每 15 秒输出 heartbeat，
+每个阶段仍实时输出 START/END。`INT`、`TERM` 与硬超时会清理活动子进程树，
+分别留下 `ABORTED` 或 `TIMED_OUT` 回执，而不会留下一个伪 `COMPLETE`。
+每轮原始回执、跨轮 settled RSS/FD/TCP/thread 趋势和 portable checksums 都会
+保留。默认资源门会在可用内存或输出卷空间不足时于编译前拒绝运行。
+
+一次短时 `COMPLETE` 只证明该主机、该提交和该时长内通过了既定门槛，不等于
+多小时 soak、内存无泄漏、跨平台稳定或性能排名。
+
 ## WebSocket
 
 Ignite 提供直接的 WebSocket 入口：
