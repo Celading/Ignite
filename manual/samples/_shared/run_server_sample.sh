@@ -9,6 +9,8 @@ fi
 SAMPLE_SOURCE="$1"
 OUTPUT_BIN="$2"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+CJPM_BIN="${IGNITE_SAMPLE_CJPM_BIN:-cjpm}"
+CJC_BIN="${IGNITE_SAMPLE_CJC_BIN:-cjc}"
 
 if [[ ! -f "${ROOT}/${SAMPLE_SOURCE}" ]]; then
   echo "[sample-runner] sample source not found: ${SAMPLE_SOURCE}" >&2
@@ -16,7 +18,7 @@ if [[ ! -f "${ROOT}/${SAMPLE_SOURCE}" ]]; then
 fi
 
 ensure_cangjie_env() {
-  if ! command -v cjpm >/dev/null 2>&1 || ! command -v cjc >/dev/null 2>&1; then
+  if ! command -v "${CJPM_BIN}" >/dev/null 2>&1 || ! command -v "${CJC_BIN}" >/dev/null 2>&1; then
     local envsetup=""
     if [[ -n "${IGNITE_CANGJIE_HOME:-}" && -f "${IGNITE_CANGJIE_HOME}/envsetup.sh" ]]; then
       envsetup="${IGNITE_CANGJIE_HOME}/envsetup.sh"
@@ -129,7 +131,7 @@ elif [[ "${IGNITE_SAMPLE_SKIP_BUILD:-0}" == "1" ]]; then
   echo "[sample-runner] skipping ignite package build (IGNITE_SAMPLE_SKIP_BUILD=1)"
 else
   echo "[sample-runner] building ignite package..."
-  (cd "${ROOT}" && cjpm build)
+  (cd "${ROOT}" && "${CJPM_BIN}" build)
 fi
 
 if [[ "${RUN_PREBUILT}" != "1" ]]; then
@@ -190,7 +192,7 @@ if [[ "${#STDX_ARCHIVES[@]}" -gt 0 ]]; then
 fi
 
 echo "[sample-runner] compiling ${SAMPLE_SOURCE}..."
-cjc "${ROOT}/${SAMPLE_SOURCE}" \
+"${CJC_BIN}" "${ROOT}/${SAMPLE_SOURCE}" \
   "${COMMON_IMPORTS[@]}" \
   "${COMMON_LINKS[@]}" \
   -Woff unused \

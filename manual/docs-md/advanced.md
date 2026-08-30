@@ -54,8 +54,63 @@ bash scripts/ci/run-long-window-stability-receipt.sh \
 每轮原始回执、跨轮 settled RSS/FD/TCP/thread 趋势和 portable checksums 都会
 保留。默认资源门会在可用内存或输出卷空间不足时于编译前拒绝运行。
 
+这个入口适合维护者在当前开发机上做短窗复现；它不提供 Linux cgroup CPU
+硬上限，不应直接作为共享云主机上的一小时执行入口。
+
+### Linux 低压一小时稳定性回执
+
+在真正的 Linux x86_64 主机上，需要限制持续压力时，使用专用的 fail-closed
+控制器。输出目录必须是工作树外尚不存在的新目录，提交必须完全匹配且工作树
+保持干净：
+
+```bash
+expected_head="$(git rev-parse HEAD)"
+bash scripts/ci/run-linux-low-pressure-stability-receipt.sh \
+  --output-dir /var/tmp/ignite-linux-low-pressure-1h \
+  --expected-head "${expected_head}"
+```
+
+主机需要可委派且可写的 cgroup v2 父组，并已为子组启用 `cpu`、`memory`、
+`pids` 和 `io` controller。控制器不会改写宿主机的父组策略，也不会在这些
+条件缺失时退回裸跑。默认会使用可写的 cgroup v2 根；若宿主只委派了子树，
+通过 `IGNITE_LOW_PRESSURE_CGROUP_PARENT` 指向该父组。父组不能直接承载当前
+控制器进程，并且必须允许把受控 PID 迁入子组。控制器会在负载前用一个短命令
+验证迁移、quota、`nice`、`ionice` 和整组结算，失败只会得到 `REFUSED`。
+它还需要可写的 `/run/lock` 来取得固定的单实例锁。默认起始门要求至少 8 GiB
+已分配内存、6 GiB 有效可用内存，以及源码卷和输出卷各 12 GiB 可用空间；
+这些是保守执行条件，不是 Ignite 的最低运行配置。
+
+除 Bash、Git 和仓颉工具链外，主机还必须提供 `setsid`、`nice`、`ionice`、
+`flock`、`sha256sum`、`tee`、`curl`、`lsof`、`pgrep` 和 `ps`。它们与 `cjc`、
+`cjpm`、控制器、编译 helper、循环 runner 和 probe 的 realpath/SHA-256 都会
+写入回执，并在结束时重新核对。
+
+该入口在一个受控编译阶段构建测试包和 H1 样例，并锁定该样例哈希；循环中只
+复用这份输出卷内的预编译样例，不会按 heap 重编。随后开始 3600 秒稳定性
+窗口。受控编译最多 1800 秒，每轮最多 300 秒；整个负载组的 `cpu.max` 不超过
+已分配 CPU 的 50%，且最多使用
+一个完整 CPU，同时使用 `nice 10` 和 idle I/O priority。每轮成功后会按该轮
+活跃时长做等长 cooldown，所以不会持续满载。15 秒 heartbeat、2 秒资源采样、
+内存/OOM/磁盘保护和 process-group+cgroup 整组清理贯穿执行。注意，编译发生
+在 3600 秒窗口之前，完整命令的占用时间可能超过一小时；窗口最多允许 300 秒
+结算 overrun。
+
+终态只有四类：`REFUSED` 表示负载开始前的平台、容量或控制面条件不满足；
+`RESOURCE_ABORT` 表示运行中的资源保护、超时、信号或整组结算触发；
+`PRODUCT_FAILURE` 表示编译、完整循环、趋势或回执完整性失败；`COMPLETE` 才
+表示本次冻结合同通过。四类都会尽力留下 `result.txt`、首个失败、资源快照和
+`portable-checksums.sha256`，不得把前三类重标为产品回归或成功。`result.txt`
+还汇总 cgroup CPU usage/throttling、memory peak、最低有效可用内存和逐层 OOM
+增量，原始 `cpu.stat`、memory、PID、I/O 与 PSI 快照保留在 `telemetry/`。
+
+`IGNITE_LOW_PRESSURE_TEST_MODE=1` 只供仓内确定性自测，终态是不可验收的
+`SYNTHETIC_COMPLETE`，不能替代 Linux 回放。跨主机执行应使用维护者提供的
+checksum-bound packet wrapper；不要在云机上临时改写这些环境变量或直接复制
+一段松散命令。
+
 一次短时 `COMPLETE` 只证明该主机、该提交和该时长内通过了既定门槛，不等于
-多小时 soak、内存无泄漏、跨平台稳定或性能排名。
+多小时 soak、内存无泄漏、最低配置、跨平台稳定或性能排名。一次 Linux
+`COMPLETE` 也不自动外推到其他云厂商或更小规格主机。
 
 ## WebSocket
 

@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT="${IGNITE_NATIVE_TLS_POOL_OUT:-/tmp/ignite-native-tls-pool-hardening}"
 TURNS="${IGNITE_NATIVE_TLS_POOL_TURNS:-512}"
 THREAD_SETTLE_ALLOWANCE="${IGNITE_NATIVE_TLS_POOL_THREAD_SETTLE_ALLOWANCE:-1}"
+CJPM_BIN="${IGNITE_NATIVE_TLS_POOL_CJPM_BIN:-cjpm}"
 CURRENT_PID=""
 
 [[ "${THREAD_SETTLE_ALLOWANCE}" =~ ^[0-9]+$ ]] || {
@@ -102,7 +103,7 @@ run_profile() {
       IGNITE_NATIVE_TLS_POOL_START_MARKER="${start_marker}" \
       IGNITE_NATIVE_TLS_POOL_SETTLE_MS=1000 \
       IGNITE_NATIVE_TLS_POOL_SETTLE_MARKER="${marker}" \
-      cjpm test --skip-build \
+      "${CJPM_BIN}" test --skip-build --parallel 1 \
       --filter NativeTlsPoolPressureInternalTestSuite \
       --no-progress --no-capture-output
   ) > "${log}" 2>&1 &
@@ -186,7 +187,7 @@ run_profile() {
 
 cd "${ROOT}"
 if [[ "${IGNITE_NATIVE_TLS_POOL_SKIP_BUILD:-0}" != "1" ]]; then
-  cjpm test --no-run
+  "${CJPM_BIN}" test --no-run --parallel 1
 fi
 run_profile "256mb"
 run_profile "512mb"
