@@ -13,7 +13,7 @@ import std.time.DateTime
 @Test
 public class ProxyMiddlewareTestSuite {
     @TestCase
-    public func testProxyMiddlewarePreservesDuplicateRequestHeaderValues(): Unit {
+    public func testProxyMiddlewarePreservesOwnedRequestFieldOrderAndFiltersHopByHopFields(): Unit {
         let upstreamPort = choosePort(1852)
         let proxyPort = choosePort(1853)
 
@@ -30,7 +30,15 @@ public class ProxyMiddlewareTestSuite {
                     joined += value
                 }
             }
-            _ = ctx.sendString("count=${count};values=${joined}")
+            let keepAlive = ctx.header("keep-alive") ?? ""
+            let xKeep = ctx.header("x-keep-me") ?? ""
+            let forwardedFor = ctx.header("x-forwarded-for") ?? ""
+            let forwardedHost = ctx.header("x-forwarded-host") ?? ""
+            _ = ctx.sendString(
+                "count=${count};values=${joined};keep-alive=${keepAlive};" +
+                "x-keep-me=${xKeep};forwarded-for=${forwardedFor};" +
+                "forwarded-host=${forwardedHost}"
+            )
         })
 
         let proxy = App(config: Config())
@@ -53,12 +61,25 @@ public class ProxyMiddlewareTestSuite {
                 proxyPort,
                 "GET",
                 "/proxy/duplicate-fields",
-                [("x-duplicate", "one"), ("x-duplicate", "two")]
+                [
+                    ("x-duplicate", "one"),
+                    ("x-duplicate", "two"),
+                    ("keep-alive", "timeout=5"),
+                    ("x-keep-me", "kept")
+                ]
             )
             @Assert(response.status, UInt16(200))
-        // stdx normalizes repeated HTTP/1 fields into one comma-joined field.
-        // The proxy contract is that neither value is lost on the wire.
-        @Assert(response.bodyText, "count=1;values=one,two")
+            // stdx normalizes repeated HTTP/1 fields into one comma-joined field.
+            // The owned-field contract preserves value order before materialization.
+            @Assert(contains(response.bodyText, "count=1;values=one,two"), true)
+            @Assert(contains(response.bodyText, "keep-alive="), true)
+            @Assert(contains(response.bodyText, "keep-alive=timeout=5"), false)
+            @Assert(contains(response.bodyText, "x-keep-me=kept"), true)
+            @Assert(contains(response.bodyText, "forwarded-for=127.0.0.1"), true)
+            @Assert(
+                contains(response.bodyText, "forwarded-host=127.0.0.1:${proxyPort}"),
+                true
+            )
         } finally {
             shutdownApp(upstream, upstreamFuture)
             shutdownApp(proxy, proxyFuture)

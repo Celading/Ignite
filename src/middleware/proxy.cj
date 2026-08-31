@@ -140,6 +140,36 @@ class ProxyResponseView {
     }
 }
 
+class ProxyRequestView {
+    let method: String
+    let url: String
+    let headerFields: ArrayList<(String, String)>
+    var bodyBytes: ?Array<UInt8>
+    var bodyStream: ?InputStream
+
+    init(method: String, url: String, headerFields: ArrayList<(String, String)>) {
+        this.method = method
+        this.url = url
+        this.headerFields = headerFields
+        bodyBytes = None
+        bodyStream = None
+    }
+
+    func addHeader(name: String, value: String): Unit {
+        headerFields.add((name, value))
+    }
+
+    func setBodyBytes(body: Array<UInt8>): Unit {
+        bodyBytes = Some(body)
+        bodyStream = None
+    }
+
+    func setBodyStream(body: InputStream): Unit {
+        bodyBytes = None
+        bodyStream = Some(body)
+    }
+}
+
 class StdxProxyClientProviderAdapter {
     let _client: Client
 
@@ -153,8 +183,23 @@ class StdxProxyClientProviderAdapter {
         _client = builder.build()
     }
 
-    func send(requestBuilder: HttpRequestBuilder): ProxyResponseView {
-        adaptStdxProxyResponse(_client.send(requestBuilder.build()))
+    func send(request: ProxyRequestView): ProxyResponseView {
+        let headers = HttpHeaders()
+        for ((name, value) in request.headerFields) {
+            headers.add(name, value)
+        }
+        let builder = HttpRequestBuilder()
+            .method(request.method)
+            .url(request.url)
+            .addHeaders(headers)
+        match (request.bodyBytes) {
+            case Some(body) => builder.body(body)
+            case None =>
+                if (let Some(body) <- request.bodyStream) {
+                    builder.body(body)
+                }
+        }
+        adaptStdxProxyResponse(_client.send(builder.build()))
     }
 }
 
@@ -184,15 +229,11 @@ public func proxyMiddleware(config: ProxyConfig): Handler {
             if (let Some(option) <- config.x509Verify) {
                 security.verifyX509Target(option, targetUrl, source: "ignite/proxy")
             }
-            let reqBuilder = HttpRequestBuilder()
-                .method(ctx.method)
-                .url(targetUrl)
-            let outboundHeaders = buildProxyRequestHeaders(ctx)
-            let bodyAttachment = attachProxyRequestBody(reqBuilder, outboundHeaders, ctx, targetUrl, config)
-            reqBuilder.addHeaders(outboundHeaders)
+            let outboundRequest = buildProxyRequestView(ctx, targetUrl)
+            let bodyAttachment = attachProxyRequestBody(outboundRequest, ctx, config)
 
             try {
-                let resp = clientProvider.send(reqBuilder)
+                let resp = clientProvider.send(outboundRequest)
                 relayProxyResponse(ctx, resp)
             } finally {
                 closeProxyRequestBodyAttachment(bodyAttachment)
@@ -234,36 +275,34 @@ public func proxyObserveHeaderMiddleware(): Handler {
     }
 }
 
-func buildProxyRequestHeaders(ctx: Ctx): HttpHeaders {
+func buildProxyRequestView(ctx: Ctx, targetUrl: String): ProxyRequestView {
     let carrier = ctx.currentRequestCarrier()
-    let headers = HttpHeaders()
+    let fields = ArrayList<(String, String)>()
     let requestHeaderFields = carrier.requestHeaderFields()
     let connectionTokens = parseConnectionHeaderFieldTokens(requestHeaderFields)
     for ((name, value) in requestHeaderFields) {
         if (shouldSkipProxyRequestHeader(name, connectionTokens)) {
             continue
         }
-        headers.add(name, value)
+        fields.add((name, value))
     }
 
-    headers.add("x-forwarded-for", appendForwardedFor(ctx.header("x-forwarded-for") ?? "", ctx.ip))
+    fields.add(("x-forwarded-for", appendForwardedFor(ctx.header("x-forwarded-for") ?? "", ctx.ip)))
     let host = ctx.header("host") ?? ""
     if (host.trimAscii().size > 0) {
-        headers.add("x-forwarded-host", host)
+        fields.add(("x-forwarded-host", host))
     }
     if (let Some(proto) <- ctx.header("x-forwarded-proto")) {
         if (proto.trimAscii().size > 0) {
-            headers.add("x-forwarded-proto", proto)
+            fields.add(("x-forwarded-proto", proto))
         }
     }
-    headers
+    ProxyRequestView(ctx.method, targetUrl, fields)
 }
 
 func attachProxyRequestBody(
-    reqBuilder: HttpRequestBuilder,
-    headers: HttpHeaders,
+    request: ProxyRequestView,
     ctx: Ctx,
-    targetUrl: String,
     config: ProxyConfig
 ): ?ProxyRequestBodyAttachment {
     if (let Some(cached) <- ctx.cachedBodyBytes()) {
@@ -271,8 +310,8 @@ func attachProxyRequestBody(
             recordProxyRequestBodyMode(ctx, "cached-body")
             recordProxyRequestBodyBytes(ctx, cached.size)
             recordProxyRequestUploadIoDriverProbe(ctx)
-            headers.add("content-length", cached.size.toString())
-            reqBuilder.body(cached)
+            request.addHeader("content-length", cached.size.toString())
+            request.setBodyBytes(cached)
         } else {
             recordProxyRequestBodyMode(ctx, "skipped")
         }
@@ -286,8 +325,8 @@ func attachProxyRequestBody(
                 recordProxyRequestBodyMode(ctx, "known-length-stream")
                 recordProxyRequestBodyBytes(ctx, size)
                 recordProxyRequestUploadIoDriverProbe(ctx)
-                headers.add("content-length", size.toString())
-                reqBuilder.body(carrier.requestBodyStream())
+                request.addHeader("content-length", size.toString())
+                request.setBodyStream(carrier.requestBodyStream())
             } else {
                 recordProxyRequestBodyMode(ctx, "skipped")
             }
@@ -298,12 +337,12 @@ func attachProxyRequestBody(
                 return None
             }
             if (shouldProxyBufferUnknownLengthBodyToFile(config)) {
-                return attachBufferedProxyRequestBody(reqBuilder, headers, ctx, config)
+                return attachBufferedProxyRequestBody(request, ctx, config)
             }
             recordProxyRequestBodyMode(ctx, "chunked-stream")
             recordProxyRequestUploadIoDriverProbe(ctx)
-            headers.add("transfer-encoding", "chunked")
-            reqBuilder.body(carrier.requestBodyStream())
+            request.addHeader("transfer-encoding", "chunked")
+            request.setBodyStream(carrier.requestBodyStream())
             None
     }
 }
@@ -319,8 +358,7 @@ class ProxyRequestBodyAttachment {
 }
 
 func attachBufferedProxyRequestBody(
-    reqBuilder: HttpRequestBuilder,
-    headers: HttpHeaders,
+    request: ProxyRequestView,
     ctx: Ctx,
     config: ProxyConfig
 ): ProxyRequestBodyAttachment {
@@ -333,9 +371,9 @@ func attachBufferedProxyRequestBody(
     recordProxyRequestBodyMode(ctx, "temp-file-buffered")
     recordProxyRequestBodyBytes(ctx, saved)
     recordProxyRequestUploadIoDriverProbe(ctx)
-    headers.add("content-length", saved.toString())
+    request.addHeader("content-length", saved.toString())
     let replayFile = File(tempPath, OpenMode.Read)
-    reqBuilder.body(replayFile)
+    request.setBodyStream(replayFile)
     ProxyRequestBodyAttachment(replayFile: replayFile, tempPath: tempPath)
 }
 
