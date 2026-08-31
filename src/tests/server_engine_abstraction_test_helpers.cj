@@ -8267,6 +8267,7 @@ class JinguiAcceptedTransportH2PseudoHeadersProbeEngine <: ServerEngine {
     public var pseudoResponseStatus: UInt16 = 0
     public var pseudoContentType: String = ""
     public var pseudoTransferEncoding: String = ""
+    public var pseudoResponseDuplicateValues: String = ""
     public var pseudoSocketWriteCount: Int64 = 0
     public var pseudoReadyStatus: String = ""
     var pseudoClientChannel: ?ContractTlsRecordChannel = None
@@ -8313,19 +8314,24 @@ class JinguiAcceptedTransportH2PseudoHeadersProbeEngine <: ServerEngine {
                 )
                 let pseudoHeaders = HttpHeaders()
                 pseudoHeaders.add("x-carrier-mode", "pseudo")
+                pseudoHeaders.add("x-owned-dup", "one")
+                pseudoHeaders.add("x-owned-dup", "two")
+                let pseudoRequest =
+                    buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
+                        ServerJinguiAcceptedTransportH2PseudoHeaders(
+                            "POST",
+                            "/carrier-h2-pseudo?turn=from-pseudo",
+                            authority: "api.example.com:9443"
+                        ),
+                        headers: Some(pseudoHeaders),
+                        bodyBytes: "pseudo-body".toArray()
+                    )
+                let _ = pseudoRequest.headers.getFirst("X-CARRIER-MODE")
                 let pseudoTurn =
                     option.serveJinguiAcceptedTransportSocketLogicalRequest(
                         pseudoAccepted,
                         app,
-                        buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
-                            ServerJinguiAcceptedTransportH2PseudoHeaders(
-                                "POST",
-                                "/carrier-h2-pseudo?turn=from-pseudo",
-                                authority: "api.example.com:9443"
-                            ),
-                            headers: Some(pseudoHeaders),
-                            bodyBytes: "pseudo-body".toArray()
-                        ),
+                        pseudoRequest,
                         pseudoHello.encodedClientHello,
                         engineIncrementalBytes(32, start: 768),
                         transportId: "carrier-h2-pseudo-transport",
@@ -8343,6 +8349,14 @@ class JinguiAcceptedTransportH2PseudoHeadersProbeEngine <: ServerEngine {
                     pseudoTurn.responseHeaders.getFirst("content-type") ?? ""
                 pseudoTransferEncoding =
                     pseudoTurn.responseHeaders.getFirst("transfer-encoding") ?? ""
+                var firstResponseDuplicate = true
+                for (value in pseudoTurn.responseHeaders.get("x-owned-response")) {
+                    if (!firstResponseDuplicate) {
+                        pseudoResponseDuplicateValues += ","
+                    }
+                    pseudoResponseDuplicateValues += value
+                    firstResponseDuplicate = false
+                }
                 pseudoSocketWriteCount = pseudoTurn.socketWriteCount
             } finally {
                 if (!pseudoAccepted.isClosed()) {

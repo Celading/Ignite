@@ -326,22 +326,70 @@ func serverJinguiAcceptedTransportReadQueryValue(
     readDecodedUrlQueryValue(queryString, key)
 }
 
-func buildServerJinguiAcceptedTransportLogicalRequestHeadersWithAuthority(
-    authority: String,
-    headers: ?HttpHeaders
-): HttpHeaders {
-    let out = if (let Some(value) <- headers) {
-        cloneServerEngineHeaders(value)
-    } else {
-        HttpHeaders()
+func cloneServerJinguiAcceptedTransportLogicalFields(
+    fields: Array<(String, String)>
+): Array<(String, String)> {
+    let out = ArrayList<(String, String)>()
+    for ((name, value) in fields) {
+        out.add((name, value))
     }
-    if (authority.size > 0) {
-        let existingHost = out.getFirst("host") ?? ""
-        if (existingHost.size == 0) {
-            out.add("host", authority)
+    out.toArray()
+}
+
+func serverJinguiAcceptedTransportLogicalFieldsFromHeaders(
+    headers: HttpHeaders
+): Array<(String, String)> {
+    let fields = ArrayList<(String, String)>()
+    for ((name, values) in headers) {
+        for (value in values) {
+            fields.add((name, value))
         }
     }
-    out
+    fields.toArray()
+}
+
+func materializeServerJinguiAcceptedTransportLogicalHeaders(
+    fields: Array<(String, String)>
+): HttpHeaders {
+    let headers = HttpHeaders()
+    for ((name, value) in fields) {
+        headers.add(name, value)
+    }
+    headers
+}
+
+func serverJinguiAcceptedTransportFirstLogicalFieldValue(
+    fields: Array<(String, String)>,
+    key: String
+): ?String {
+    let normalizedKey = key.trimAscii().toAsciiLower()
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() == normalizedKey) {
+            return Some(value)
+        }
+    }
+    None
+}
+
+func buildServerJinguiAcceptedTransportLogicalRequestFieldsWithAuthority(
+    authority: String,
+    fields: Array<(String, String)>
+): Array<(String, String)> {
+    let out = ArrayList<(String, String)>()
+    if (authority.size > 0) {
+        let existingHost =
+            serverJinguiAcceptedTransportFirstLogicalFieldValue(
+                fields,
+                "host"
+            ) ?? ""
+        if (existingHost.size == 0) {
+            out.add(("host", authority))
+        }
+    }
+    for ((name, value) in fields) {
+        out.add((name, value))
+    }
+    out.toArray()
 }
 
 public class ServerJinguiAcceptedTransportH2PseudoHeaders {
@@ -365,8 +413,10 @@ public class ServerJinguiAcceptedTransportLogicalRequest {
     public let path: String
     public let urlString: String
     public let versionString: String
-    public let headers: HttpHeaders
-    public let trailers: HttpHeaders
+    let headerFieldsValue: Array<(String, String)>
+    let trailerFieldsValue: Array<(String, String)>
+    var compatibilityHeadersValue: ?HttpHeaders = None
+    var compatibilityTrailersValue: ?HttpHeaders = None
     public let bodyBytes: Array<UInt8>
     public let queryString: String
     public let streamId: Int64
@@ -411,15 +461,15 @@ public class ServerJinguiAcceptedTransportLogicalRequest {
         } else {
             "h2"
         }
-        this.headers = if (let Some(value) <- headers) {
-            cloneServerEngineHeaders(value)
+        this.headerFieldsValue = if (let Some(value) <- headers) {
+            serverJinguiAcceptedTransportLogicalFieldsFromHeaders(value)
         } else {
-            HttpHeaders()
+            []
         }
-        this.trailers = if (let Some(value) <- trailers) {
-            cloneServerEngineHeaders(value)
+        this.trailerFieldsValue = if (let Some(value) <- trailers) {
+            serverJinguiAcceptedTransportLogicalFieldsFromHeaders(value)
         } else {
-            HttpHeaders()
+            []
         }
         this.bodyBytes = cloneServerEngineUInt8Array(bodyBytes)
         this.queryString =
@@ -432,6 +482,137 @@ public class ServerJinguiAcceptedTransportLogicalRequest {
                 peerWindowUpdateFrames
             )
     }
+
+    init(
+        method: String,
+        path: String,
+        headerFields: Array<(String, String)>,
+        trailerFields: Array<(String, String)>,
+        urlString!: String = "",
+        versionString!: String = "h2",
+        bodyBytes!: Array<UInt8> = [],
+        streamId!: Int64 = 1,
+        peerWindowUpdateFrames!:
+            Array<JinguiAcceptedTransportH2FrameWireSnapshot> = []
+    ) {
+        if (streamId <= 0) {
+            throw Exception(
+                "accepted transport logical request requires positive H2 streamId, got ${streamId}"
+            )
+        }
+        let resolvedUrlString = if (urlString.size > 0) {
+            urlString
+        } else {
+            path
+        }
+        let resolvedPathTarget = if (path.size > 0) {
+            path
+        } else {
+            resolvedUrlString
+        }
+        this.method = method
+        this.path =
+            serverJinguiAcceptedTransportLogicalRequestPathOnly(
+                resolvedPathTarget
+            )
+        this.urlString = resolvedUrlString
+        this.versionString = if (versionString.size > 0) {
+            versionString
+        } else {
+            "h2"
+        }
+        this.headerFieldsValue =
+            cloneServerJinguiAcceptedTransportLogicalFields(headerFields)
+        this.trailerFieldsValue =
+            cloneServerJinguiAcceptedTransportLogicalFields(trailerFields)
+        this.bodyBytes = cloneServerEngineUInt8Array(bodyBytes)
+        this.queryString =
+            serverJinguiAcceptedTransportLogicalRequestQueryString(
+                resolvedUrlString
+            )
+        this.streamId = streamId
+        this.peerWindowUpdateFrames =
+            cloneJinguiAcceptedTransportH2FrameWireSnapshots(
+                peerWindowUpdateFrames
+            )
+    }
+
+    public prop headers: HttpHeaders {
+        get() {
+            if (let Some(compatibility) <- compatibilityHeadersValue) {
+                return compatibility
+            }
+            let compatibility =
+                materializeServerJinguiAcceptedTransportLogicalHeaders(
+                    headerFieldsValue
+                )
+            compatibilityHeadersValue = Some(compatibility)
+            compatibility
+        }
+    }
+
+    public prop trailers: HttpHeaders {
+        get() {
+            if (let Some(compatibility) <- compatibilityTrailersValue) {
+                return compatibility
+            }
+            let compatibility =
+                materializeServerJinguiAcceptedTransportLogicalHeaders(
+                    trailerFieldsValue
+                )
+            compatibilityTrailersValue = Some(compatibility)
+            compatibility
+        }
+    }
+
+    func requestHeaderValue(key: String): ?String {
+        serverJinguiAcceptedTransportFirstLogicalFieldValue(
+            headerFieldsValue,
+            key
+        )
+    }
+
+    func requestHeaderFields(): Array<(String, String)> {
+        cloneServerJinguiAcceptedTransportLogicalFields(headerFieldsValue)
+    }
+
+    func requestTrailerValue(key: String): ?String {
+        serverJinguiAcceptedTransportFirstLogicalFieldValue(
+            trailerFieldsValue,
+            key
+        )
+    }
+
+    func requestTrailerFields(): Array<(String, String)> {
+        cloneServerJinguiAcceptedTransportLogicalFields(trailerFieldsValue)
+    }
+}
+
+func buildServerJinguiAcceptedTransportLogicalRequestFromH2OwnedFields(
+    pseudoHeaders: ServerJinguiAcceptedTransportH2PseudoHeaders,
+    headerFields: Array<(String, String)>,
+    trailerFields: Array<(String, String)>,
+    bodyBytes: Array<UInt8>,
+    streamId: Int64,
+    peerWindowUpdateFrames:
+        Array<JinguiAcceptedTransportH2FrameWireSnapshot>
+): ServerJinguiAcceptedTransportLogicalRequest {
+    let projectedFields =
+        buildServerJinguiAcceptedTransportLogicalRequestFieldsWithAuthority(
+            pseudoHeaders.authority,
+            headerFields
+        )
+    ServerJinguiAcceptedTransportLogicalRequest(
+        pseudoHeaders.method,
+        pseudoHeaders.path,
+        projectedFields,
+        trailerFields,
+        urlString: pseudoHeaders.path,
+        versionString: "h2",
+        bodyBytes: bodyBytes,
+        streamId: streamId,
+        peerWindowUpdateFrames: peerWindowUpdateFrames
+    )
 }
 
 public func buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
@@ -443,21 +624,23 @@ public func buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
     peerWindowUpdateFrames!:
         Array<JinguiAcceptedTransportH2FrameWireSnapshot> = []
 ): ServerJinguiAcceptedTransportLogicalRequest {
-    let projectedHeaders =
-        buildServerJinguiAcceptedTransportLogicalRequestHeadersWithAuthority(
-            pseudoHeaders.authority,
-            headers
-        )
-    ServerJinguiAcceptedTransportLogicalRequest(
-        pseudoHeaders.method,
-        pseudoHeaders.path,
-        urlString: pseudoHeaders.path,
-        versionString: "h2",
-        headers: Some(projectedHeaders),
-        trailers: trailers,
-        bodyBytes: bodyBytes,
-        streamId: streamId,
-        peerWindowUpdateFrames: peerWindowUpdateFrames
+    let headerFields = if (let Some(value) <- headers) {
+        serverJinguiAcceptedTransportLogicalFieldsFromHeaders(value)
+    } else {
+        ArrayList<(String, String)>().toArray()
+    }
+    let trailerFields = if (let Some(value) <- trailers) {
+        serverJinguiAcceptedTransportLogicalFieldsFromHeaders(value)
+    } else {
+        ArrayList<(String, String)>().toArray()
+    }
+    buildServerJinguiAcceptedTransportLogicalRequestFromH2OwnedFields(
+        pseudoHeaders,
+        headerFields,
+        trailerFields,
+        bodyBytes,
+        streamId,
+        peerWindowUpdateFrames
     )
 }
 
@@ -519,11 +702,33 @@ public func buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderF
     peerWindowUpdateFrames!:
         Array<JinguiAcceptedTransportH2FrameWireSnapshot> = []
 ): ServerJinguiAcceptedTransportLogicalRequest {
+    let trailerFields = if (let Some(value) <- trailers) {
+        serverJinguiAcceptedTransportLogicalFieldsFromHeaders(value)
+    } else {
+        ArrayList<(String, String)>().toArray()
+    }
+    buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderFieldsOwnedTrailers(
+        headerFields,
+        trailerFields,
+        bodyBytes: bodyBytes,
+        streamId: streamId,
+        peerWindowUpdateFrames: peerWindowUpdateFrames
+    )
+}
+
+func buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderFieldsOwnedTrailers(
+    headerFields: Array<JinguiAcceptedTransportH2DecodedHeaderField>,
+    trailerFields: Array<(String, String)>,
+    bodyBytes!: Array<UInt8> = [],
+    streamId!: Int64 = 1,
+    peerWindowUpdateFrames!:
+        Array<JinguiAcceptedTransportH2FrameWireSnapshot> = []
+): ServerJinguiAcceptedTransportLogicalRequest {
     let pseudoHeaders =
         buildServerJinguiAcceptedTransportH2PseudoHeadersFromDecodedHeaderFields(
             headerFields
         )
-    let headers = HttpHeaders()
+    let headers = ArrayList<(String, String)>()
     for (field in headerFields) {
         if (
             field.name == ":method" ||
@@ -542,22 +747,22 @@ public func buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderF
         if (shouldSkipJinguiAcceptedTransportH2RequestHeader(normalizedName)) {
             continue
         }
-        headers.add(normalizedName, field.value)
+        headers.add((normalizedName, field.value))
     }
-    buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
+    buildServerJinguiAcceptedTransportLogicalRequestFromH2OwnedFields(
         pseudoHeaders,
-        headers: Some(headers),
-        trailers: trailers,
-        bodyBytes: bodyBytes,
-        streamId: streamId,
-        peerWindowUpdateFrames: peerWindowUpdateFrames
+        headers.toArray(),
+        trailerFields,
+        bodyBytes,
+        streamId,
+        peerWindowUpdateFrames
     )
 }
 
-public func buildServerJinguiAcceptedTransportRequestTrailersFromDecodedH2HeaderFields(
+func buildServerJinguiAcceptedTransportRequestTrailerFieldsFromDecodedH2HeaderFields(
     headerFields: Array<JinguiAcceptedTransportH2DecodedHeaderField>
-): HttpHeaders {
-    let trailers = HttpHeaders()
+): Array<(String, String)> {
+    let trailers = ArrayList<(String, String)>()
     for (field in headerFields) {
         if (serverJinguiAcceptedTransportH2FieldNameIsPseudo(field.name)) {
             throw Exception(
@@ -568,9 +773,19 @@ public func buildServerJinguiAcceptedTransportRequestTrailersFromDecodedH2Header
         if (shouldSkipJinguiAcceptedTransportH2RequestHeader(normalizedName)) {
             continue
         }
-        trailers.add(normalizedName, field.value)
+        trailers.add((normalizedName, field.value))
     }
-    trailers
+    trailers.toArray()
+}
+
+public func buildServerJinguiAcceptedTransportRequestTrailersFromDecodedH2HeaderFields(
+    headerFields: Array<JinguiAcceptedTransportH2DecodedHeaderField>
+): HttpHeaders {
+    materializeServerJinguiAcceptedTransportLogicalHeaders(
+        buildServerJinguiAcceptedTransportRequestTrailerFieldsFromDecodedH2HeaderFields(
+            headerFields
+        )
+    )
 }
 
 func shouldSkipJinguiAcceptedTransportH2RequestHeader(name: String): Bool {
@@ -620,14 +835,15 @@ public func buildServerJinguiAcceptedTransportLogicalRequestFromH2HeaderBlockWit
             "H2 request trailer projection stream id mismatch: request stream ${headerBlock.streamId}, trailer stream ${trailerHeaderBlock.streamId}"
         )
     }
-    let trailers =
-        buildServerJinguiAcceptedTransportRequestTrailersFromDecodedH2HeaderFields(
+    let trailerFields =
+        buildServerJinguiAcceptedTransportRequestTrailerFieldsFromDecodedH2HeaderFields(
             parseJinguiAcceptedTransportH2HeaderFields(trailerHeaderBlock)
         )
-    buildServerJinguiAcceptedTransportLogicalRequestFromH2HeaderBlock(
-        headerBlock,
-        trailers: Some(trailers),
+    buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderFieldsOwnedTrailers(
+        parseJinguiAcceptedTransportH2HeaderFields(headerBlock),
+        trailerFields,
         bodyBytes: bodyBytes,
+        streamId: headerBlock.streamId,
         peerWindowUpdateFrames: peerWindowUpdateFrames
     )
 }
@@ -696,7 +912,9 @@ public class ServerJinguiAcceptedTransportSocketResponseTurnResult {
     public let session: ContractHttpServerAcceptedTransportSession
     public let readySnapshot: ServerJinguiAcceptedTransportSessionSnapshot
     public let responseStatus: UInt16
-    public let responseHeaders: HttpHeaders
+    let responseHeaderFieldsValue:
+        Array<ServerJinguiAcceptedTransportResponseHeaderField>
+    var compatibilityResponseHeadersValue: ?HttpHeaders = None
     public let socketWriteCount: Int64
     public let totalEncodedSocketBytes: Int64
 
@@ -711,9 +929,57 @@ public class ServerJinguiAcceptedTransportSocketResponseTurnResult {
         this.session = session
         this.readySnapshot = readySnapshot
         this.responseStatus = responseStatus
-        this.responseHeaders = responseHeaders
+        let fields = ArrayList<ServerJinguiAcceptedTransportResponseHeaderField>()
+        for ((name, values) in responseHeaders) {
+            for (value in values) {
+                fields.add(
+                    ServerJinguiAcceptedTransportResponseHeaderField(
+                        name,
+                        value
+                    )
+                )
+            }
+        }
+        this.responseHeaderFieldsValue = fields.toArray()
         this.socketWriteCount = socketWriteCount
         this.totalEncodedSocketBytes = totalEncodedSocketBytes
+    }
+
+    init(
+        session: ContractHttpServerAcceptedTransportSession,
+        readySnapshot: ServerJinguiAcceptedTransportSessionSnapshot,
+        responseStatus: UInt16,
+        responseHeaderFields:
+            Array<ServerJinguiAcceptedTransportResponseHeaderField>,
+        socketWriteCount: Int64,
+        totalEncodedSocketBytes: Int64
+    ) {
+        this.session = session
+        this.readySnapshot = readySnapshot
+        this.responseStatus = responseStatus
+        this.responseHeaderFieldsValue =
+            cloneServerJinguiAcceptedTransportResponseHeaderFields(
+                responseHeaderFields
+            )
+        this.socketWriteCount = socketWriteCount
+        this.totalEncodedSocketBytes = totalEncodedSocketBytes
+    }
+
+    public prop responseHeaders: HttpHeaders {
+        get() {
+            if (
+                let Some(compatibility) <-
+                    compatibilityResponseHeadersValue
+            ) {
+                return compatibility
+            }
+            let compatibility = HttpHeaders()
+            for (field in responseHeaderFieldsValue) {
+                compatibility.add(field.name, field.value)
+            }
+            compatibilityResponseHeadersValue = Some(compatibility)
+            compatibility
+        }
     }
 }
 
@@ -725,6 +991,21 @@ public class ServerJinguiAcceptedTransportResponseHeaderField {
         this.name = name
         this.value = value
     }
+}
+
+func cloneServerJinguiAcceptedTransportResponseHeaderFields(
+    fields: Array<ServerJinguiAcceptedTransportResponseHeaderField>
+): Array<ServerJinguiAcceptedTransportResponseHeaderField> {
+    let out = ArrayList<ServerJinguiAcceptedTransportResponseHeaderField>()
+    for (field in fields) {
+        out.add(
+            ServerJinguiAcceptedTransportResponseHeaderField(
+                field.name,
+                field.value
+            )
+        )
+    }
+    out.toArray()
 }
 
 class ServerJinguiAcceptedTransportEmptyInputStream <: InputStream {
@@ -807,7 +1088,6 @@ class ServerJinguiAcceptedTransportSocketResponseCarrier <: CurrentRequestCarrie
     let requestBodyStreamValue: InputStream
     let responseWriterLifecycle: ServerJinguiAcceptedTransportSocketResponseWriterLifecycle
     let capturedResponseHeaderFields = ArrayList<ServerJinguiAcceptedTransportResponseHeaderField>()
-    public let responseHeaders = HttpHeaders()
     public var responseStatus: UInt16 = 200
 
     init(
@@ -872,31 +1152,19 @@ class ServerJinguiAcceptedTransportSocketResponseCarrier <: CurrentRequestCarrie
     }
 
     public override func requestHeaderValue(key: String): ?String {
-        logicalRequest.headers.getFirst(key)
+        logicalRequest.requestHeaderValue(key)
     }
 
     public override func requestHeaderFields(): Array<(String, String)> {
-        let fields = ArrayList<(String, String)>()
-        for ((name, values) in logicalRequest.headers) {
-            for (value in values) {
-                fields.add((name, value))
-            }
-        }
-        fields.toArray()
+        logicalRequest.requestHeaderFields()
     }
 
     public override func requestTrailerValue(key: String): ?String {
-        logicalRequest.trailers.getFirst(key)
+        logicalRequest.requestTrailerValue(key)
     }
 
     public override func requestTrailerFields(): Array<(String, String)> {
-        let fields = ArrayList<(String, String)>()
-        for ((name, values) in logicalRequest.trailers) {
-            for (value in values) {
-                fields.add((name, value))
-            }
-        }
-        fields.toArray()
+        logicalRequest.requestTrailerFields()
     }
 
     public override func requestBodyStream(): InputStream {
@@ -916,7 +1184,6 @@ class ServerJinguiAcceptedTransportSocketResponseCarrier <: CurrentRequestCarrie
         if (serverJinguiAcceptedTransportH2FieldNameIsPseudo(normalizedName)) {
             return
         }
-        responseHeaders.add(normalizedName, value)
         capturedResponseHeaderFields.add(
             ServerJinguiAcceptedTransportResponseHeaderField(
                 normalizedName,
@@ -951,7 +1218,9 @@ class ServerJinguiAcceptedTransportSocketResponseCarrier <: CurrentRequestCarrie
     }
 
     public func responseHeaderFieldsForH2(): Array<ServerJinguiAcceptedTransportResponseHeaderField> {
-        capturedResponseHeaderFields.toArray()
+        cloneServerJinguiAcceptedTransportResponseHeaderFields(
+            capturedResponseHeaderFields.toArray()
+        )
     }
 }
 

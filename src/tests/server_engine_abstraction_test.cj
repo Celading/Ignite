@@ -6486,12 +6486,27 @@ public class ServerEngineAbstractionTestSuite {
         app.post("/carrier-h2-pseudo", { ctx =>
             let host = ctx.header("host") ?? ""
             let mode = ctx.header("x-carrier-mode") ?? ""
+            let duplicateFirst = ctx.header("X-OWNED-DUP") ?? ""
+            var duplicateValues = ""
+            var firstDuplicate = true
+            for ((name, value) in ctx.currentRequestCarrier().requestHeaderFields()) {
+                if (name.toAsciiLower() != "x-owned-dup") {
+                    continue
+                }
+                if (!firstDuplicate) {
+                    duplicateValues += ","
+                }
+                duplicateValues += value
+                firstDuplicate = false
+            }
             let turn = ctx.queryFromUrl("turn") ?? ""
             let body = ctx.bodyString()
             let _ = ctx
                 .setHeader("x-carrier-h2-pseudo", "1")
+                .addHeader("x-owned-response", "one")
+                .addHeader("x-owned-response", "two")
                 .sendString(
-                    "${ctx.method}|${ctx.path}|${ctx.originalUrl}|${ctx.protocol}|${host}|${mode}|${turn}|${body}"
+                    "${ctx.method}|${ctx.path}|${ctx.originalUrl}|${ctx.protocol}|${host}|${mode}|${duplicateFirst}|${duplicateValues}|${turn}|${body}"
                 )
         })
         let port = reserveServerEngineAbstractionLoopbackPort()
@@ -6510,7 +6525,7 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(engine.pseudoReadyStatus, "READY")
         @Assert(
             engine.openPseudoSocketWire(pseudoWire),
-            "POST|/carrier-h2-pseudo|/carrier-h2-pseudo?turn=from-pseudo|h2|api.example.com:9443|pseudo|from-pseudo|pseudo-body"
+            "POST|/carrier-h2-pseudo|/carrier-h2-pseudo?turn=from-pseudo|h2|api.example.com:9443|pseudo|one|one,two|from-pseudo|pseudo-body"
         )
         @Assert(engine.pseudoResponseStatus, UInt16(200))
         @Assert(
@@ -6518,6 +6533,7 @@ public class ServerEngineAbstractionTestSuite {
             "text/plain; charset=utf-8"
         )
         @Assert(engine.pseudoTransferEncoding, "")
+        @Assert(engine.pseudoResponseDuplicateValues, "one,two")
         @Assert(engine.pseudoSocketWriteCount >= 1, true)
         match (app.lastServerStartupObserveEvent()) {
             case Some(event) =>

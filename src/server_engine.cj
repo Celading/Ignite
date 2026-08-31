@@ -917,7 +917,7 @@ public class ServerEngineListenOption {
                 session,
                 readySnapshot,
                 carrier.responseStatus,
-                cloneServerEngineHeaders(carrier.responseHeaders),
+                carrier.responseHeaderFieldsForH2(),
                 carrier.responseWriterLifecycle.socketWriteCount,
                 carrier.responseWriterLifecycle.totalEncodedSocketBytes
             )
@@ -989,7 +989,7 @@ public class ServerEngineListenOption {
                 session,
                 readySnapshot,
                 carrier.responseStatus,
-                cloneServerEngineHeaders(carrier.responseHeaders),
+                carrier.responseHeaderFieldsForH2(),
                 carrier.responseWriterLifecycle.socketWriteCount,
                 carrier.responseWriterLifecycle.totalEncodedSocketBytes
             )
@@ -5313,16 +5313,6 @@ func cloneServerEngineByteWindow(
     while (i < size) {
         out[i] = input[start + i]
         i += 1
-    }
-    out
-}
-
-func cloneServerEngineHeaders(headers: HttpHeaders): HttpHeaders {
-    let out = HttpHeaders()
-    for ((name, values) in headers) {
-        for (value in values) {
-            out.add(name, value)
-        }
     }
     out
 }
