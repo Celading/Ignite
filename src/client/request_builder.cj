@@ -39,7 +39,7 @@ public class RequestBuilder {
     let _nativeHostOverrides: HashMap<String, String>
     let _captureObserveHook: ?ClientObserveHook
     let _captureTransportTouchpointHook: ?ClientTransportTouchpointHook
-    let _builder: HttpRequestBuilder = HttpRequestBuilder()
+    let _headerFields: ArrayList<(String, String)> = ArrayList<(String, String)>()
     let _headerSnapshot: HashMap<String, String> = HashMap<String, String>()
     var _currentUrl: String = ""
     var _methodName: String = "GET"
@@ -57,6 +57,7 @@ public class RequestBuilder {
     var _allowExperimentalTransportOverride: ?Bool = None
     var _nativeTlsConfigOverride: ?NativeTls13ClientConfig = None
     var _bodySnapshot: Array<UInt8> = Array<UInt8>()
+    var _bodyBytesAssigned: Bool = false
     var _bodyStreamSnapshot: ?InputStream = None
     var _bodyStreamLength: Int64 = 0
 
@@ -201,7 +202,6 @@ public class RequestBuilder {
     }
 
     public func method(m: String): RequestBuilder {
-        _builder.method(m)
         _methodName = normalizeMethod(m)
         this
     }
@@ -393,7 +393,6 @@ public class RequestBuilder {
             }
         }
         _currentUrl = full
-        _builder.url(full)
         this
     }
 
@@ -460,8 +459,8 @@ public class RequestBuilder {
     }
 
     public func body(b: String): RequestBuilder {
-        _builder.body(b)
         _bodySnapshot = b.toArray()
+        _bodyBytesAssigned = true
         _bodyStreamSnapshot = None
         _requestCryptoConfig = None
         this
@@ -469,8 +468,8 @@ public class RequestBuilder {
 
     public func bodyJson(jsonPayload: String): RequestBuilder {
         setHeader("content-type", "application/json")
-        _builder.body(jsonPayload)
         _bodySnapshot = jsonPayload.toArray()
+        _bodyBytesAssigned = true
         _bodyStreamSnapshot = None
         _formParams = None
         _multipartFields = None
@@ -480,8 +479,8 @@ public class RequestBuilder {
     }
 
     public func bodyBytes(b: Array<UInt8>): RequestBuilder {
-        _builder.body(b)
         _bodySnapshot = cloneNativeH1Bytes(b)
+        _bodyBytesAssigned = true
         _bodyStreamSnapshot = None
         _requestCryptoConfig = None
         this
@@ -495,8 +494,8 @@ public class RequestBuilder {
         let cfg = resolveCryptoConfig(config)
         let envelope = api2.encryptJsonToEnvelopeV1(cfg, jsonPayload, aadText: aad)
         setHeader("content-type", "application/json")
-        _builder.body(envelope)
         _bodySnapshot = envelope.toArray()
+        _bodyBytesAssigned = true
         _bodyStreamSnapshot = None
         _formParams = None
         _multipartFields = None
@@ -521,9 +520,9 @@ public class RequestBuilder {
         if (contentLength < 0) {
             throw IllegalArgumentException("contentLength must be >= 0")
         }
-        _builder.body(stream)
         setHeader("content-length", contentLength.toString())
         _bodySnapshot = Array<UInt8>()
+        _bodyBytesAssigned = false
         _bodyStreamSnapshot = Some(stream)
         _bodyStreamLength = contentLength
         _formParams = None
@@ -572,22 +571,21 @@ public class RequestBuilder {
             } else {
                 finalUrl = _currentUrl + "?" + qs
             }
-            _builder.url(finalUrl)
         }
 
         if (let Some(params) <- _formParams) {
             setHeader("content-type", "application/x-www-form-urlencoded")
             _bodySnapshot = buildFormUrlEncoded(params).toArray()
+            _bodyBytesAssigned = true
             _bodyStreamSnapshot = None
-            _builder.body(_bodySnapshot)
         }
         if (let Some(fields) <- _multipartFields) {
             if (let Some(files) <- _multipartFiles) {
                 let boundary = randomBoundary()
                 setHeader("content-type", "multipart/form-data; boundary=${boundary}")
                 _bodySnapshot = buildMultipartBody(boundary, fields, files)
+                _bodyBytesAssigned = true
                 _bodyStreamSnapshot = None
-                _builder.body(_bodySnapshot)
             }
         }
 
@@ -709,9 +707,22 @@ public class RequestBuilder {
             }
         }
 
+        var stdxCompatibilityBuilder: ?HttpRequestBuilder = None
         try {
-            for (hook in _requestHooks) {
-                hook(_builder)
+            if (selectionDecision.selectedBackend == NATIVE_H1_CLIENT_BACKEND) {
+                if (_requestHooks.size > 0) {
+                    throw Exception("native H1 client first slice does not support HttpRequestBuilder mutation hooks")
+                }
+            } else if (selectionDecision.selectedBackend == NATIVE_H2_CLIENT_BACKEND) {
+                if (_requestHooks.size > 0) {
+                    throw Exception("native H2 client does not support HttpRequestBuilder mutation hooks")
+                }
+            } else {
+                let builder = materializeStdxCompatibilityRequest(urlForHost)
+                for (hook in _requestHooks) {
+                    hook(builder)
+                }
+                stdxCompatibilityBuilder = Some(builder)
             }
         } catch (e: api2.ClientCryptoException) {
             let observed = buildObservedSnapshot(
@@ -759,9 +770,6 @@ public class RequestBuilder {
                     selectionDecision.selectedBackend
                 )
                 let resp = if (selectionDecision.selectedBackend == NATIVE_H1_CLIENT_BACKEND) {
-                    if (_requestHooks.size > 0) {
-                        throw Exception("native H1 client first slice does not support HttpRequestBuilder mutation hooks")
-                    }
                     if (nativeH1StartsWith(nativeRequestUrl.toAsciiLower(), "https://")) {
                         let tlsConfig = resolvedNativeTls ?? throw Exception(
                             "native HTTPS requires nativeTls(...) configuration"
@@ -794,9 +802,6 @@ public class RequestBuilder {
                         )
                     }
                 } else if (selectionDecision.selectedBackend == NATIVE_H2_CLIENT_BACKEND) {
-                    if (_requestHooks.size > 0) {
-                        throw Exception("native H2 client does not support HttpRequestBuilder mutation hooks")
-                    }
                     if (nativeH1StartsWith(nativeRequestUrl.toAsciiLower(), "https://")) {
                         let tlsConfig = resolvedNativeTls ?? throw Exception(
                             "native H2 HTTPS requires nativeTls(...) configuration"
@@ -828,7 +833,10 @@ public class RequestBuilder {
                         )
                     }
                 } else {
-                    let req = _builder.build()
+                    let builder = stdxCompatibilityBuilder ?? throw Exception(
+                        "stdx request compatibility builder was not materialized"
+                    )
+                    let req = builder.build()
                     ClientResponse(_client.send(req))
                 }
 
@@ -1050,8 +1058,24 @@ public class RequestBuilder {
     }
 
     func setHeader(name: String, value: String): Unit {
-        _builder.header(name, value)
-        _headerSnapshot.add(name.trimAscii().toAsciiLower(), value)
+        let normalizedName = name.trimAscii().toAsciiLower()
+        _headerFields.add((normalizedName, value))
+        _headerSnapshot.add(normalizedName, value)
+    }
+
+    func materializeStdxCompatibilityRequest(url: String): HttpRequestBuilder {
+        let builder = HttpRequestBuilder()
+            .method(_methodName)
+            .url(url)
+        for ((name, value) in _headerFields) {
+            builder.header(name, value)
+        }
+        if (let Some(stream) <- _bodyStreamSnapshot) {
+            builder.body(stream)
+        } else if (_bodyBytesAssigned) {
+            builder.body(_bodySnapshot)
+        }
+        builder
     }
 
     func elapsedMs(start: MonoTime): Int64 {
