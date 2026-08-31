@@ -26,7 +26,6 @@ import std.net.{
 }
 import std.sync.Mutex
 import std.time.MonoTime
-import stdx.net.http.HttpHeaders
 
 let SOCKET_SERVER_ENGINE_SHELL_CHUNK_SIZE_LINE_LIMIT: Int64 = 1024
 let SOCKET_SERVER_ENGINE_SHELL_TRAILER_LINE_LIMIT: Int64 = 16 * 1024
@@ -2237,7 +2236,7 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
     let request: SocketHttp11SessionRequest
     let seed: SocketHttp11DispatchSeed
     let remoteAddress: String
-    let requestHeadersValue: HttpHeaders
+    let requestHeaderFieldsValue: Array<(String, String)>
     let requestBodyBytesValue: Array<UInt8>
     let responseHeadersValue: HashMap<String, ArrayList<String>>
     let nativeWebSocketSocket: ?TcpSocket
@@ -2263,7 +2262,10 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
         this.request = request
         this.seed = seed
         this.remoteAddress = remoteAddress
-        this.requestHeadersValue = buildSocketServerEngineShellRequestHeaders(request, seed)
+        this.requestHeaderFieldsValue = buildSocketServerEngineShellRequestHeaderFields(
+            request,
+            seed
+        )
         this.requestBodyBytesValue = socketServerEngineShellCloneBytes(requestBodyBytes)
         this.responseHeadersValue = HashMap<String, ArrayList<String>>()
         this.nativeWebSocketSocket = nativeWebSocketSocket
@@ -2370,23 +2372,14 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
     }
 
     public override func requestHeaderValue(key: String): ?String {
-        if (
-            seed.targetForm == SocketHttp11RequestTargetForm.AbsoluteForm &&
-            key.trimAscii().toAsciiLower() == "host"
-        ) {
-            return Some(seed.authority)
-        }
-        request.head.header(key)
+        socketServerEngineShellFirstRequestHeaderFieldValue(
+            requestHeaderFieldsValue,
+            key
+        )
     }
 
     public override func requestHeaderFields(): Array<(String, String)> {
-        let fields = ArrayList<(String, String)>()
-        for ((name, values) in requestHeadersValue) {
-            for (value in values) {
-                fields.add((name, value))
-            }
-        }
-        fields.toArray()
+        socketServerEngineShellCloneRequestHeaderFields(requestHeaderFieldsValue)
     }
 
     public override func requestTrailerValue(key: String): ?String {
@@ -2554,20 +2547,43 @@ func ensureSocketServerEngineShellFinalStatusSupported(code: UInt16): Unit {
     }
 }
 
-func buildSocketServerEngineShellRequestHeaders(
+func buildSocketServerEngineShellRequestHeaderFields(
     request: SocketHttp11SessionRequest,
     seed: SocketHttp11DispatchSeed
-): HttpHeaders {
-    let headers = HttpHeaders()
+): Array<(String, String)> {
+    let fields = ArrayList<(String, String)>()
     for (header in request.head.headers) {
         if (
             seed.targetForm == SocketHttp11RequestTargetForm.AbsoluteForm &&
             header.name.trimAscii().toAsciiLower() == "host"
         ) {
-            headers.add(header.name, seed.authority)
+            fields.add((header.name, seed.authority))
         } else {
-            headers.add(header.name, header.value)
+            fields.add((header.name, header.value))
         }
     }
-    headers
+    fields.toArray()
+}
+
+func socketServerEngineShellFirstRequestHeaderFieldValue(
+    fields: Array<(String, String)>,
+    key: String
+): ?String {
+    let normalized = key.trimAscii().toAsciiLower()
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() == normalized) {
+            return Some(value)
+        }
+    }
+    None
+}
+
+func socketServerEngineShellCloneRequestHeaderFields(
+    fields: Array<(String, String)>
+): Array<(String, String)> {
+    let out = ArrayList<(String, String)>()
+    for ((name, value) in fields) {
+        out.add((name, value))
+    }
+    out.toArray()
 }

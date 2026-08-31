@@ -10,7 +10,6 @@ import ignite.{
 import std.collection.{ArrayList, HashMap}
 import std.io.InputStream
 import std.net.TcpSocket
-import stdx.net.http.HttpHeaders
 
 /// Serves the first native H2 stream through Ignite's existing App dispatch.
 public func serveNativeH2SingleStreamApp(
@@ -150,8 +149,8 @@ class NativeH2AppCurrentRequestCarrier <: CurrentRequestCarrier & ResponseCommit
     let remoteAddress: String
     let requestPathValue: String
     let queryStringValue: String
-    let requestHeadersValue: HttpHeaders
-    let requestTrailersValue: HttpHeaders
+    let requestHeaderFieldsValue: Array<(String, String)>
+    let requestTrailerFieldsValue: Array<(String, String)>
     let responseHeadersValue = HashMap<String, ArrayList<String>>()
     var responseStatusValue: UInt16 = 200
     var responseBodyValue = ArrayList<UInt8>()
@@ -174,17 +173,17 @@ class NativeH2AppCurrentRequestCarrier <: CurrentRequestCarrier & ResponseCommit
             "/"
         }
         this.queryStringValue = if (targetParts.size == 2) { targetParts[1] } else { "" }
-        let headers = HttpHeaders()
-        headers.add("host", request.authority)
+        let headers = ArrayList<(String, String)>()
+        headers.add(("host", request.authority))
         for (header in request.headers) {
-            headers.add(header.name, header.value)
+            headers.add((header.name, header.value))
         }
-        this.requestHeadersValue = headers
-        let trailers = HttpHeaders()
+        this.requestHeaderFieldsValue = headers.toArray()
+        let trailers = ArrayList<(String, String)>()
         for (trailer in request.trailers) {
-            trailers.add(trailer.name, trailer.value)
+            trailers.add((trailer.name, trailer.value))
         }
-        this.requestTrailersValue = trailers
+        this.requestTrailerFieldsValue = trailers.toArray()
         this.responseHeadCommit = responseHeadCommit
         this.responseDataCommit = responseDataCommit
     }
@@ -223,31 +222,19 @@ class NativeH2AppCurrentRequestCarrier <: CurrentRequestCarrier & ResponseCommit
     }
 
     public override func requestHeaderValue(key: String): ?String {
-        requestHeadersValue.getFirst(key)
+        nativeH2AppFirstRequestFieldValue(requestHeaderFieldsValue, key)
     }
 
     public override func requestHeaderFields(): Array<(String, String)> {
-        let fields = ArrayList<(String, String)>()
-        for ((name, values) in requestHeadersValue) {
-            for (value in values) {
-                fields.add((name, value))
-            }
-        }
-        fields.toArray()
+        nativeH2AppCloneRequestFields(requestHeaderFieldsValue)
     }
 
     public override func requestTrailerValue(key: String): ?String {
-        requestTrailersValue.getFirst(key)
+        nativeH2AppFirstRequestFieldValue(requestTrailerFieldsValue, key)
     }
 
     public override func requestTrailerFields(): Array<(String, String)> {
-        let fields = ArrayList<(String, String)>()
-        for ((name, values) in requestTrailersValue) {
-            for (value in values) {
-                fields.add((name, value))
-            }
-        }
-        fields.toArray()
+        nativeH2AppCloneRequestFields(requestTrailerFieldsValue)
     }
 
     public override func requestBodyStream(): InputStream {
@@ -393,6 +380,29 @@ class NativeH2AppCurrentRequestCarrier <: CurrentRequestCarrier & ResponseCommit
         }
         responseBodyStreamValue = None
     }
+}
+
+func nativeH2AppFirstRequestFieldValue(
+    fields: Array<(String, String)>,
+    key: String
+): ?String {
+    let normalized = key.trimAscii().toAsciiLower()
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() == normalized) {
+            return Some(value)
+        }
+    }
+    None
+}
+
+func nativeH2AppCloneRequestFields(
+    fields: Array<(String, String)>
+): Array<(String, String)> {
+    let out = ArrayList<(String, String)>()
+    for ((name, value) in fields) {
+        out.add((name, value))
+    }
+    out.toArray()
 }
 
 func nativeH2NormalizeAppResponseHeaderName(name: String): String {

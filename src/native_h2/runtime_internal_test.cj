@@ -909,8 +909,8 @@ public class NativeH2RuntimeInternalTestSuite {
         )
         let carrier = NativeH2AppCurrentRequestCarrier(request, "127.0.0.1")
 
-        @Assert(carrier.requestHeaderValue("host") ?? "", "localhost:18880")
-        @Assert(carrier.requestHeaderValue("user-agent") ?? "", "node-probe")
+        @Assert(carrier.requestHeaderValue("HOST") ?? "", "localhost:18880")
+        @Assert(carrier.requestHeaderValue("User-Agent") ?? "", "node-probe")
         @Assert(carrier.requestHeaderValue("accept") ?? "", "*/*")
         var duplicateCount: Int64 = 0
         var duplicateJoined = ""
@@ -930,7 +930,7 @@ public class NativeH2RuntimeInternalTestSuite {
                 trailerCount += 1
             }
         }
-        @Assert(carrier.requestTrailerValue("x-trailer") ?? "", "first")
+        @Assert(carrier.requestTrailerValue("X-TRAILER") ?? "", "first")
         @Assert(trailerCount, 2)
 
         carrier.addResponseHeader("set-cookie", "first=one; Path=/")
@@ -951,6 +951,77 @@ public class NativeH2RuntimeInternalTestSuite {
             "first=one; Path=/,second=two; Path=/"
         )
         @Assert(nativeH2EncodeResponseHead(response.status, response.headers).size > 0, true)
+    }
+
+    @TestCase
+    public func testNativeH2WireDispatchOwnsOrderedRequestHeaderFields(): Unit {
+        let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+        listener.bind()
+        let port = (listener.localAddress as IPSocketAddress)?.port ??
+            throw Exception("native H2 owned request field test could not reserve loopback port")
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.post("/owned-fields", { ctx =>
+            var duplicates = ""
+            for ((name, value) in ctx.currentRequestCarrier().requestHeaderFields()) {
+                if (name.trimAscii().toAsciiLower() == "x-dup") {
+                    if (duplicates.size > 0) { duplicates += "," }
+                    duplicates += value
+                }
+            }
+            let host = ctx.header("HOST") ?? ""
+            let first = ctx.header("X-DUP") ?? ""
+            let _ = ctx.sendString(host + "|" + first + "|" + duplicates)
+        })
+        let serverFuture = spawn {
+            let accepted = listener.accept()
+            try {
+                serveNativeH2AppConnection(accepted, app, maxCompletedStreams: 1)
+            } finally {
+                try { accepted.close() } catch (_: Exception) {}
+            }
+        }
+
+        let client = TcpSocket("127.0.0.1", port)
+        try {
+            client.connect(timeout: Some(Duration.second * 2))
+            client.readTimeout = Some(Duration.second * 2)
+            client.write(NATIVE_H2_PREFACE)
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(UInt8(0x4), UInt8(0), 0, Array<UInt8>())
+            )
+            let requestHeaders = nativeH2RuntimeTestConcatBytes(
+                nativeH2RuntimeTestConcatBytes(
+                    nativeH2TestRequestHeaders("/owned-fields"),
+                    nativeH2TestLiteralHeader("x-dup", "one")
+                ),
+                nativeH2TestLiteralHeader("x-dup", "two")
+            )
+            nativeH2WriteFrame(
+                client,
+                NativeH2Frame(UInt8(0x1), UInt8(0x5), 1, requestHeaders)
+            )
+
+            let serverSettings = nativeH2ReadFrame(client)
+            let settingsAck = nativeH2ReadFrame(client)
+            let responseHeaders = nativeH2ReadFrame(client)
+            let responseData = nativeH2ReadFrame(client)
+            @Assert(serverSettings.frameType, UInt8(0x4))
+            @Assert(settingsAck.frameType, UInt8(0x4))
+            @Assert(settingsAck.flags, UInt8(0x1))
+            @Assert(responseHeaders.frameType, UInt8(0x1))
+            @Assert(responseHeaders.streamId, 1)
+            @Assert(responseData.frameType, UInt8(0x0))
+            @Assert(responseData.flags, UInt8(0x1))
+            @Assert(
+                String.fromUtf8(responseData.payload),
+                "localhost|one|one,two"
+            )
+            let _ = serverFuture.get(Duration.second * 2)
+        } finally {
+            try { client.close() } catch (_: Exception) {}
+            try { listener.close() } catch (_: Exception) {}
+        }
     }
 
     @TestCase
@@ -1421,7 +1492,7 @@ public class NativeH2RuntimeInternalTestSuite {
             throw Exception("native H2 request trailer test could not reserve loopback port")
         let app = App()
         app.post("/trailers", { ctx =>
-            let trailer = ctx.trailer("x-request-trailer") ?? ""
+            let trailer = ctx.trailer("X-REQUEST-TRAILER") ?? ""
             let _ = ctx.sendString(ctx.bodyString() + "|" + trailer)
         })
         let serverFuture = spawn {
@@ -2876,6 +2947,16 @@ func nativeH2TestEncodePlainLiteral(name: String, value: String): Array<UInt8> {
     nativeH2HpackAppendInteger(out, 0, 4, UInt8(0))
     nativeH2HpackAppendString(out, name, false)
     nativeH2HpackAppendString(out, value, false)
+    out.toArray()
+}
+
+func nativeH2RuntimeTestConcatBytes(
+    first: Array<UInt8>,
+    second: Array<UInt8>
+): Array<UInt8> {
+    let out = ArrayList<UInt8>()
+    for (value in first) { out.add(value) }
+    for (value in second) { out.add(value) }
     out.toArray()
 }
 

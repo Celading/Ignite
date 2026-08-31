@@ -70,7 +70,7 @@ public class SocketHttp11DispatchSeedInternalTestSuite {
     @TestCase
     public func testAbsoluteFormCarrierProjectsRequestTargetAuthorityAsEffectiveHost(): Unit {
         let absoluteRequest = openSocketHttp11DispatchSeedTestRequest(
-            "GET http://target.example:9443/health HTTP/1.1\r\nHost: attacker.example\r\n\r\n"
+            "GET http://target.example:9443/health HTTP/1.1\r\nHost: attacker.example\r\nX-Dup: one\r\nX-Dup: two\r\n\r\n"
         )
         let absoluteSeed = buildSocketHttp11DispatchSeed(absoluteRequest)
         let absoluteCarrier = SocketServerEngineShellCurrentRequestCarrier(
@@ -80,8 +80,15 @@ public class SocketHttp11DispatchSeedInternalTestSuite {
             Array<UInt8>(0, repeat: 0)
         )
 
-        @Assert(absoluteCarrier.requestHeaderValue("host") ?? "", "target.example:9443")
+        @Assert(absoluteCarrier.requestHeaderValue("HOST") ?? "", "target.example:9443")
         @Assert(firstSocketDispatchHeaderValue(absoluteCarrier.requestHeaderFields(), "host") ?? "", "target.example:9443")
+        @Assert(
+            joinSocketDispatchHeaderValues(
+                absoluteCarrier.requestHeaderFields(),
+                "X-DUP"
+            ),
+            "one,two"
+        )
 
         let originRequest = openSocketHttp11DispatchSeedTestRequest(
             "GET /health HTTP/1.1\r\nHost: origin.example\r\n\r\n"
@@ -251,6 +258,21 @@ func firstSocketDispatchHeaderValue(
         }
     }
     None
+}
+
+func joinSocketDispatchHeaderValues(
+    fields: Array<(String, String)>,
+    key: String
+): String {
+    let normalized = key.trimAscii().toAsciiLower()
+    var joined = ""
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() == normalized) {
+            if (joined.size > 0) { joined += "," }
+            joined += value
+        }
+    }
+    joined
 }
 
 func openSocketHttp11DispatchSeedTestRequest(wire: String): SocketHttp11SessionRequest {

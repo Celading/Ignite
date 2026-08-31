@@ -203,6 +203,45 @@ class SocketH1RuntimeBaselineMiddlewareObservation {
 @Test
 public class ServerSocketH1RuntimeBaselineTestSuite {
     @TestCase
+    public func testDefaultNativeH1DispatchOwnsOrderedRequestHeaderFields(): Unit {
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.get("/owned-fields", { ctx =>
+            var duplicates = ""
+            for ((name, value) in ctx.currentRequestCarrier().requestHeaderFields()) {
+                if (name.trimAscii().toAsciiLower() == "x-dup") {
+                    if (duplicates.size > 0) { duplicates += "," }
+                    duplicates += value
+                }
+            }
+            let host = ctx.header("HOST") ?? ""
+            let first = ctx.header("X-DUP") ?? ""
+            let _ = ctx.sendString(host + "|" + first + "|" + duplicates)
+        })
+
+        let serverFuture = spawn {
+            app.listen("127.0.0.1", port)
+        }
+        try {
+            waitForShellReady(app, port)
+            let response = runSocketServerEngineShellClient(
+                "127.0.0.1",
+                port,
+                "GET http://target.example:9443/owned-fields HTTP/1.1\r\n" +
+                    "Host: ignored.example\r\n" +
+                    "X-Dup: one\r\n" +
+                    "X-Dup: two\r\n" +
+                    "Connection: close\r\n\r\n"
+            )
+
+            @Assert(socketH1RuntimeBaselineContains(response, "HTTP/1.1 200 OK"), true)
+            @Assert(response.endsWith("target.example:9443|one|one,two"), true)
+        } finally {
+            shutdownServerEngineAbstractionApp(app, serverFuture)
+        }
+    }
+
+    @TestCase
     public func testNativeH1ResponseWriterLifecycleRejectsWritesAfterClose(): Unit {
         let port = reserveServerEngineAbstractionLoopbackPort()
         let app = App(config: Config(enableNetworkChangeNotice: false))
