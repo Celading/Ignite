@@ -1,6 +1,7 @@
 package ignite
 
 import ignite.native_tls.{NativeTlsApplicationProtocol, selectNativeTlsApplicationProtocol}
+import ignite.transport.{NativeByteTransport, TcpSocketByteTransport}
 import jinguissl.live.{
     ContractHttpServerAcceptedTransportSession,
     ContractTls13IncrementalHandshakeStatus,
@@ -679,8 +680,19 @@ func serveSocketServerEngineShellStableTlsH1SocketTurn(
                 requestWire,
                 app,
                 accepted.remoteAddress.toString(),
-                option.maxRequestBodySize
+                option.maxRequestBodySize,
+                nativeWebSocketTransport: Some(
+                    SocketServerEngineShellTlsWebSocketTransport(
+                        accepted,
+                        session.recordChannel
+                    )
+                )
             )
+            if (carrier.nativeWebSocketUpgraded()) {
+                control.requestCompleted()
+                requestStarted = false
+                return
+            }
             let closeAfterWrite =
                 request.closeAfterResponse ||
                 turn + 1 >= 16 ||
@@ -752,7 +764,8 @@ func dispatchSocketServerEngineShellPlaintextHttp11Turn(
     requestWire: Array<UInt8>,
     app: App,
     remoteAddress: String,
-    maxRequestBodySize: Int64
+    maxRequestBodySize: Int64,
+    nativeWebSocketTransport!: ?NativeByteTransport = None
 ): SocketServerEngineShellCurrentRequestCarrier {
     let request = openSocketServerEngineShellRequest(requestWire)
     if (request.bodyPlan.needsMoreNetworkBytes) {
@@ -772,7 +785,8 @@ func dispatchSocketServerEngineShellPlaintextHttp11Turn(
         request,
         seed,
         remoteAddress,
-        request.bodyPlan.prefetchedBodyBytes
+        request.bodyPlan.prefetchedBodyBytes,
+        nativeWebSocketTransport: nativeWebSocketTransport
     )
     app.handleRequest(carrier)
     carrier
@@ -1110,7 +1124,7 @@ func serveSocketServerEngineShellSocketTurns(
                 seed,
                 socket.remoteAddress.toString(),
                 requestBodyBytes,
-                nativeWebSocketSocket: Some(socket),
+                nativeWebSocketTransport: Some(TcpSocketByteTransport(socket)),
                 liveResponseSocket: Some(socket),
                 liveResponseCloseAfterWrite: !keepAliveAfterWrite
             )
@@ -2239,7 +2253,7 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
     let requestHeaderFieldsValue: Array<(String, String)>
     let requestBodyBytesValue: Array<UInt8>
     let responseHeadersValue: HashMap<String, ArrayList<String>>
-    let nativeWebSocketSocket: ?TcpSocket
+    let nativeWebSocketTransport: ?NativeByteTransport
     let liveResponseSocket: ?TcpSocket
     let liveResponseCloseAfterWrite: Bool
     var liveResponseWriterValue: ?ResponseTransportWriter = None
@@ -2255,7 +2269,7 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
         seed: SocketHttp11DispatchSeed,
         remoteAddress: String,
         requestBodyBytes: Array<UInt8>,
-        nativeWebSocketSocket!: ?TcpSocket = None,
+        nativeWebSocketTransport!: ?NativeByteTransport = None,
         liveResponseSocket!: ?TcpSocket = None,
         liveResponseCloseAfterWrite!: Bool = false
     ) {
@@ -2268,7 +2282,7 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
         )
         this.requestBodyBytesValue = socketServerEngineShellCloneBytes(requestBodyBytes)
         this.responseHeadersValue = HashMap<String, ArrayList<String>>()
-        this.nativeWebSocketSocket = nativeWebSocketSocket
+        this.nativeWebSocketTransport = nativeWebSocketTransport
         this.liveResponseSocket = liveResponseSocket
         this.liveResponseCloseAfterWrite = liveResponseCloseAfterWrite
         this.responseBodyBytesValue = Array<UInt8>(0, repeat: 0)
@@ -2279,11 +2293,11 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
         subProtocols: Array<String>,
         options: WebSocketOptions
     ): WsConn {
-        let socket = nativeWebSocketSocket ?? throw SocketServerEngineShellException(
-            "socket server engine shell request does not own an upgradeable cleartext socket"
+        let transport = nativeWebSocketTransport ?? throw SocketServerEngineShellException(
+            "socket server engine shell request does not own an upgradeable WebSocket transport"
         )
         let connection = openNativeWebSocketConnection(
-            socket,
+            transport,
             requestMethod(),
             requestVersionString(),
             requestHeaderValue("connection") ?? "",

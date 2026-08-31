@@ -1,8 +1,8 @@
 package ignite
 
 import jinguissl.contract.{HashAlgorithm, contractHash}
+import ignite.transport.NativeByteTransport
 import std.collection.ArrayList
-import std.net.TcpSocket
 import std.sync.Mutex
 
 let NATIVE_WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -17,18 +17,18 @@ class NativeWebSocketProtocolException <: Exception {
 }
 
 class NativeWebSocketConnection {
-    let socket: TcpSocket
+    let transport: NativeByteTransport
     let selectedSubProtocol: String
     let maxIncomingMessageBytes: Int64
     let writeMutex = Mutex()
     var closed: Bool = false
 
     init(
-        socket: TcpSocket,
+        transport: NativeByteTransport,
         selectedSubProtocol!: String = "",
         maxIncomingMessageBytes!: Int64 = DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES
     ) {
-        this.socket = socket
+        this.transport = transport
         this.selectedSubProtocol = selectedSubProtocol
         this.maxIncomingMessageBytes = maxIncomingMessageBytes
     }
@@ -44,7 +44,7 @@ class NativeWebSocketConnection {
         try {
             while (true) {
                 let frame = readNativeWebSocketFrame(
-                    socket,
+                    transport,
                     maxIncomingMessageBytes
                 )
                 match (frame.opcode) {
@@ -117,15 +117,15 @@ class NativeWebSocketConnection {
     func echoNativeWebSocketClose(payload: Array<UInt8>): Unit {
         var shouldClose = false
         synchronized(writeMutex) {
-            if (!closed && !socket.isClosed()) {
-                writeNativeWebSocketFrame(socket, 8, payload)
+            if (!closed && !transport.isClosed()) {
+                writeNativeWebSocketFrame(transport, 8, payload)
             }
             if (!closed) {
                 closed = true
                 shouldClose = true
             }
         }
-        if (shouldClose && !socket.isClosed()) { socket.close() }
+        if (shouldClose && !transport.isClosed()) { transport.close() }
     }
 
     func writeText(text: String): Unit {
@@ -160,25 +160,25 @@ class NativeWebSocketConnection {
         var shouldClose = false
         synchronized(writeMutex) {
             if (!closed) {
-                if (!socket.isClosed()) {
-                    writeNativeWebSocketFrame(socket, 8, payload)
+                if (!transport.isClosed()) {
+                    writeNativeWebSocketFrame(transport, 8, payload)
                 }
                 closed = true
                 shouldClose = true
             }
         }
-        if (shouldClose && !socket.isClosed()) { socket.close() }
+        if (shouldClose && !transport.isClosed()) { transport.close() }
     }
 
     func writeFrame(opcode: Int64, payload: Array<UInt8>): Unit {
         synchronized(writeMutex) {
             ensureOpenLocked()
-            writeNativeWebSocketFrame(socket, opcode, payload)
+            writeNativeWebSocketFrame(transport, opcode, payload)
         }
     }
 
     func ensureOpenLocked(): Unit {
-        if (closed || socket.isClosed()) {
+        if (closed || transport.isClosed()) {
             throw Exception("native WebSocket connection is closed")
         }
     }
@@ -197,7 +197,7 @@ struct NativeWebSocketFrame {
 }
 
 func openNativeWebSocketConnection(
-    socket: TcpSocket,
+    transport: NativeByteTransport,
     method: String,
     requestVersion: String,
     connectionHeader: String,
@@ -238,7 +238,7 @@ func openNativeWebSocketConnection(
     } else {
         ""
     }
-    socket.write(
+    transport.write(
         ("HTTP/1.1 101 Switching Protocols\r\n" +
         "Upgrade: websocket\r\n" +
         "Connection: Upgrade\r\n" +
@@ -246,7 +246,7 @@ func openNativeWebSocketConnection(
         protocolHeader + "\r\n").toArray()
     )
     NativeWebSocketConnection(
-        socket,
+        transport,
         selectedSubProtocol: selectedSubProtocol,
         maxIncomingMessageBytes: options.maxIncomingMessageBytes
     )
@@ -269,10 +269,10 @@ func selectNativeWebSocketSubProtocol(
 }
 
 func readNativeWebSocketFrame(
-    socket: TcpSocket,
+    transport: NativeByteTransport,
     maxIncomingMessageBytes: Int64
 ): NativeWebSocketFrame {
-    let head = readNativeWebSocketExact(socket, 2)
+    let head = readNativeWebSocketExact(transport, 2)
     let firstByte = Int64(head[0])
     let fin = (firstByte & 0x80) != 0
     if ((firstByte & 0x70) != 0) {
@@ -292,7 +292,7 @@ func readNativeWebSocketFrame(
     }
     var payloadLength = Int64(head[1]) & 0x7F
     if (payloadLength == 126) {
-        let ext = readNativeWebSocketExact(socket, 2)
+        let ext = readNativeWebSocketExact(transport, 2)
         payloadLength = (Int64(ext[0]) << 8) | Int64(ext[1])
         if (payloadLength < 126) {
             throw NativeWebSocketProtocolException(
@@ -300,7 +300,7 @@ func readNativeWebSocketFrame(
             )
         }
     } else if (payloadLength == 127) {
-        let ext = readNativeWebSocketExact(socket, 8)
+        let ext = readNativeWebSocketExact(transport, 8)
         if ((Int64(ext[0]) & 0x80) != 0) {
             throw NativeWebSocketProtocolException(
                 "native WebSocket payload length exceeds signed 63-bit range"
@@ -325,8 +325,8 @@ func readNativeWebSocketFrame(
             "native WebSocket control frame must be final and at most 125 bytes"
         )
     }
-    let mask = readNativeWebSocketExact(socket, 4)
-    let payload = readNativeWebSocketExact(socket, payloadLength)
+    let mask = readNativeWebSocketExact(transport, 4)
+    let payload = readNativeWebSocketExact(transport, payloadLength)
     var i: Int64 = 0
     while (i < payload.size) {
         payload[i] = payload[i] ^ mask[i % 4]
@@ -356,7 +356,11 @@ func validateNativeWebSocketClosePayload(payload: Array<UInt8>): Unit {
     }
 }
 
-func writeNativeWebSocketFrame(socket: TcpSocket, opcode: Int64, payload: Array<UInt8>): Unit {
+func writeNativeWebSocketFrame(
+    transport: NativeByteTransport,
+    opcode: Int64,
+    payload: Array<UInt8>
+): Unit {
     let header = ArrayList<UInt8>()
     header.add(UInt8(0x80 | opcode))
     if (payload.size <= 125) {
@@ -386,19 +390,22 @@ func writeNativeWebSocketFrame(socket: TcpSocket, opcode: Int64, payload: Array<
             frame[headerBytes.size + payloadOffset] = payload[payloadOffset]
             payloadOffset += 1
         }
-        socket.write(frame)
+        transport.write(frame)
         return
     }
-    socket.write(headerBytes)
-    socket.write(payload)
+    transport.write(headerBytes)
+    transport.write(payload)
 }
 
-func readNativeWebSocketExact(socket: TcpSocket, size: Int64): Array<UInt8> {
+func readNativeWebSocketExact(
+    transport: NativeByteTransport,
+    size: Int64
+): Array<UInt8> {
     let out = Array<UInt8>(size, repeat: 0)
     var offset: Int64 = 0
     while (offset < size) {
         let buf = Array<UInt8>(size - offset, repeat: 0)
-        let n = socket.read(buf)
+        let n = transport.read(buf)
         if (n <= 0) { throw Exception("native WebSocket peer closed during frame read") }
         var i: Int64 = 0
         while (i < n) {

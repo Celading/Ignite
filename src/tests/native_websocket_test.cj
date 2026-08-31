@@ -4,9 +4,112 @@ import ignite.*
 import std.collection.{ArrayList, HashMap}
 import std.net.{IPSocketAddress, TcpSocket}
 import std.time.DateTime
+import jinguissl.live.{
+    ContractTlsRecordChannel,
+    ContractTlsRecordContentType,
+    contractTls13BuildHttpClientHelloX25519
+}
 
 @Test
 public class NativeWebSocketTestSuite {
+    @TestCase
+    public func testNativeTlsH1WebSocketUpgradeTextPingAndCloseOnRealSocket(): Unit {
+        let port = chooseNativeWebSocketPort(1919)
+        let app = App(config: Config(
+            enableNetworkChangeNotice: false,
+            tlsCertFile: resolveEngineFixturePath(ENGINE_TLS_CERT_A),
+            tlsKeyFile: resolveEngineFixturePath(ENGINE_TLS_KEY_A),
+            enableTlsPrecheck: true
+        ))
+        app.ws("/native-wss", { conn =>
+            let message = conn.readMessage()
+            conn.writeText("secure:" + message.text())
+            conn.close(status: 1000, reason: "done")
+        })
+        app.serverEngine(SocketServerEngineShell(selectionLabel: "native-wss-test"))
+        let clientHello = contractTls13BuildHttpClientHelloX25519(
+            "www.example.com",
+            alpnProtocols: ["http/1.1"],
+            clientPrivateKey: Some(engineIncrementalBytes(32, start: 4704))
+        )
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        waitForShellReady(app, port)
+        let socket = TcpSocket(IPSocketAddress.parse("127.0.0.1:${port}"))
+        socket.readTimeout = Some(Duration.second * 3)
+        socket.connect()
+        try {
+            socket.write(serverEngineAbstractionTestUInt8Array(
+                buildServerEngineAbstractionTestTlsRecordWire(
+                    clientHello.encodedClientHello
+                )
+            ))
+            let channel = completeAcceptedTransportTls13ClientHandshake(
+                socket,
+                clientHello,
+                5
+            )
+            let accumulator = JinguiAcceptedTransportRecordWireAccumulator()
+            writeAcceptedTransportSocketWireFragments(
+                socket,
+                channel.sealFragments(
+                    ContractTlsRecordContentType.ApplicationData,
+                    nativeWebSocketUpgradeRequestBytes(port, "/native-wss"),
+                    maxFragmentLen: 17
+                ),
+                writePauseMillis: 0
+            )
+            let responseHead = String.fromUtf8(channel.openApplicationData(
+                readAcceptedTransportResponseSocketFirstCompleteRecordWithAccumulator(
+                    socket,
+                    accumulator
+                )
+            ))
+            @Assert(
+                nativeWebSocketTestContains(
+                    responseHead,
+                    "HTTP/1.1 101 Switching Protocols\r\n"
+                ),
+                true
+            )
+            @Assert(
+                nativeWebSocketTestContains(
+                    responseHead,
+                    "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+                ),
+                true
+            )
+
+            writeNativeWebSocketTlsFrame(
+                socket,
+                channel,
+                maskedNativeWebSocketFrame(9, "secure-ping".toArray())
+            )
+            let pong = openNativeWebSocketTlsServerFrame(socket, accumulator, channel)
+            @Assert(pong.opcode, Int64(10))
+            @Assert(String.fromUtf8(pong.payload), "secure-ping")
+
+            writeNativeWebSocketTlsFrame(
+                socket,
+                channel,
+                maskedNativeWebSocketTextFrame("hello")
+            )
+            let text = openNativeWebSocketTlsServerFrame(socket, accumulator, channel)
+            @Assert(text.opcode, Int64(1))
+            @Assert(String.fromUtf8(text.payload), "secure:hello")
+            let close = openNativeWebSocketTlsServerFrame(socket, accumulator, channel)
+            @Assert(close.opcode, Int64(8))
+            @Assert(nativeWebSocketTestCloseCode(close.payload), UInt16(1000))
+        } finally {
+            if (!socket.isClosed()) { socket.close() }
+            app.shutdown()
+            try {
+                let _ = serverFuture.get(Duration.second * 2)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
+        }
+    }
+
     @TestCase
     public func testNativeH1WebSocketUpgradeAndTextEchoOnRealSocket(): Unit {
         let port = chooseNativeWebSocketPort(1931)
@@ -447,6 +550,77 @@ func writeNativeWebSocketUpgradeRequest(
         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
         protocolHeader + "\r\n").toArray()
     )
+}
+
+func nativeWebSocketUpgradeRequestBytes(port: UInt16, path: String): Array<UInt8> {
+    ("GET ${path} HTTP/1.1\r\n" +
+    "Host: 127.0.0.1:${port}\r\n" +
+    "Upgrade: websocket\r\n" +
+    "Connection: Upgrade\r\n" +
+    "Sec-WebSocket-Version: 13\r\n" +
+    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").toArray()
+}
+
+func writeNativeWebSocketTlsFrame(
+    socket: TcpSocket,
+    channel: ContractTlsRecordChannel,
+    frame: Array<UInt8>
+): Unit {
+    writeAcceptedTransportSocketWireFragments(
+        socket,
+        channel.sealFragments(
+            ContractTlsRecordContentType.ApplicationData,
+            frame,
+            maxFragmentLen: 19
+        ),
+        writePauseMillis: 0
+    )
+}
+
+func openNativeWebSocketTlsServerFrame(
+    socket: TcpSocket,
+    accumulator: JinguiAcceptedTransportRecordWireAccumulator,
+    channel: ContractTlsRecordChannel
+): NativeWebSocketTestFrame {
+    openNativeWebSocketServerFrameBytes(channel.openApplicationData(
+        readAcceptedTransportResponseSocketFirstCompleteRecordWithAccumulator(
+            socket,
+            accumulator
+        )
+    ))
+}
+
+func openNativeWebSocketServerFrameBytes(
+    wire: Array<UInt8>
+): NativeWebSocketTestFrame {
+    if (wire.size < 2) {
+        throw Exception("native WebSocket TLS frame is missing its header")
+    }
+    let opcode = Int64(wire[0]) & 0x0F
+    var size = Int64(wire[1]) & 0x7F
+    var offset: Int64 = 2
+    if (size == 126) {
+        if (wire.size < 4) {
+            throw Exception("native WebSocket TLS frame is missing 16-bit length")
+        }
+        size = (Int64(wire[2]) << 8) | Int64(wire[3])
+        offset = 4
+    } else if (size == 127) {
+        if (wire.size < 10) {
+            throw Exception("native WebSocket TLS frame is missing 64-bit length")
+        }
+        size = 0
+        var i: Int64 = 2
+        while (i < 10) {
+            size = (size << 8) | Int64(wire[i])
+            i += 1
+        }
+        offset = 10
+    }
+    if (wire.size != offset + size) {
+        throw Exception("native WebSocket TLS record must contain exactly one frame")
+    }
+    NativeWebSocketTestFrame(opcode, wire[offset..])
 }
 
 func nativeWebSocketTestCloseCode(payload: Array<UInt8>): UInt16 {
