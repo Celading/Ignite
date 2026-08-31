@@ -20,6 +20,7 @@ import std.collection.ArrayList
 import std.env.getVariable
 import std.fs.{Directory, File, OpenMode, Path, exists, removeIfExists}
 import std.io.InputStream
+import std.sync.Mutex
 import ignite.security as security
 
 let _proxyIoDriverProbeCatalog = ProxyIoDriverProbeCatalog()
@@ -171,7 +172,10 @@ class ProxyRequestView {
 }
 
 class StdxProxyClientProviderAdapter {
-    let _client: Client
+    let _builder: ClientBuilder
+    let _mutex = Mutex()
+    var _client: ?Client = None
+    var _materializationCount: Int64 = 0
 
     init(config: ProxyConfig) {
         let builder = ClientBuilder()
@@ -180,7 +184,31 @@ class StdxProxyClientProviderAdapter {
         if (let Some(tc) <- config.tlsConfig) {
             builder.tlsConfig(tc)
         }
-        _client = builder.build()
+        _builder = builder
+    }
+
+    func client(): Client {
+        var selected: ?Client = None
+        synchronized(_mutex) {
+            match (_client) {
+                case Some(existing) => selected = Some(existing)
+                case None =>
+                    let created = _builder.build()
+                    _client = Some(created)
+                    _materializationCount += 1
+                    selected = Some(created)
+            }
+        }
+        match (selected) {
+            case Some(existing) => existing
+            case None => throw Exception("proxy stdx client provider did not materialize a client")
+        }
+    }
+
+    func materializationCount(): Int64 {
+        synchronized(_mutex) {
+            _materializationCount
+        }
     }
 
     func send(request: ProxyRequestView): ProxyResponseView {
@@ -199,7 +227,7 @@ class StdxProxyClientProviderAdapter {
                     builder.body(body)
                 }
         }
-        adaptStdxProxyResponse(_client.send(builder.build()))
+        adaptStdxProxyResponse(client().send(builder.build()))
     }
 }
 
@@ -214,6 +242,10 @@ func adaptStdxProxyResponse(resp: HttpResponse): ProxyResponseView {
 }
 
 public func proxyMiddleware(config: ProxyConfig): Handler {
+    // A Handler value can be mounted into more than one App. Binding this
+    // shared provider to the first request's App.onShutdown would let one App
+    // close a Client still used by another. Keep Handler-lifetime ownership
+    // until a multi-App-safe public lifecycle contract exists.
     let clientProvider = StdxProxyClientProviderAdapter(config)
 
     { ctx: Ctx =>
