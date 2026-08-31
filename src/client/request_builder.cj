@@ -13,7 +13,7 @@ import ignite.native_tls.NativeTls13ClientConfig
 // ── RequestBuilder ──
 
 public class RequestBuilder {
-    let _client: Client
+    let _stdxClientProvider: StdxClientProvider
     let _baseUrl: String
     let _defaultHeaders: HashMap<String, String>
     let _cookieStore: ?CookieStore
@@ -86,7 +86,81 @@ public class RequestBuilder {
         explicitHttpsProxyConfigured!: Bool = false,
         nativeHostOverrides!: ?HashMap<String, String> = None
     ) {
-        _client = client
+        _stdxClientProvider = StdxClientProvider(client)
+        _baseUrl = baseUrl
+        _defaultHeaders = defaultHeaders
+        _cookieStore = cookieStore
+        _cryptoConfig = cryptoConfig
+        _x509Verify = x509Verify
+        _retryConfig = retryConfig.copy()
+        _preferredTransportBackendHint = preferredTransportBackendHint
+        _allowExperimentalTransport = allowExperimentalTransport
+        _requestHooks = ArrayList<ClientRequestHook>()
+        _responseHooks = ArrayList<ClientResponseHook>()
+        _errorHooks = ArrayList<ClientErrorHook>()
+        _observeHooks = ArrayList<ClientObserveHook>()
+        _transportTouchpointHooks = ArrayList<ClientTransportTouchpointHook>()
+        _readTimeout = readTimeout
+        _writeTimeout = writeTimeout
+        _nativeH1Pool = match (nativeH1Pool) {
+            case Some(pool) => pool
+            case None => NativeH1ClientConnectionPool(0)
+        }
+        _defaultNativeTlsConfig = nativeTlsConfig
+        _explicitHttpProxyConfigured = explicitHttpProxyConfigured
+        _explicitHttpsProxyConfigured = explicitHttpsProxyConfigured
+        _nativeHostOverrides = match (nativeHostOverrides) {
+            case Some(overrides) => cloneNativeHostOverrides(overrides)
+            case None => HashMap<String, String>()
+        }
+        _captureObserveHook = captureObserveHook
+        _captureTransportTouchpointHook = captureTransportTouchpointHook
+        for ((k, v) in defaultHeaders) {
+            setHeader(k, v)
+        }
+        for (hook in requestHooks) {
+            _requestHooks.add(hook)
+        }
+        for (hook in responseHooks) {
+            _responseHooks.add(hook)
+        }
+        for (hook in errorHooks) {
+            _errorHooks.add(hook)
+        }
+        for (hook in observeHooks) {
+            _observeHooks.add(hook)
+        }
+        for (hook in transportTouchpointHooks) {
+            _transportTouchpointHooks.add(hook)
+        }
+    }
+
+    init(
+        clientProvider: StdxClientProvider,
+        baseUrl: String,
+        defaultHeaders: HashMap<String, String>,
+        cookieStore: ?CookieStore,
+        cryptoConfig: ?api2.ClientCryptoConfig,
+        x509Verify: ?security.X509VerifyOption,
+        retryConfig: ClientRetryConfig,
+        preferredTransportBackendHint: String,
+        allowExperimentalTransport: Bool,
+        requestHooks: ArrayList<ClientRequestHook>,
+        responseHooks: ArrayList<ClientResponseHook>,
+        errorHooks: ArrayList<ClientErrorHook>,
+        observeHooks: ArrayList<ClientObserveHook>,
+        transportTouchpointHooks: ArrayList<ClientTransportTouchpointHook>,
+        captureObserveHook!: ?ClientObserveHook = None,
+        captureTransportTouchpointHook!: ?ClientTransportTouchpointHook = None,
+        readTimeout!: Duration = Duration.second * 15,
+        writeTimeout!: Duration = Duration.second * 15,
+        nativeH1Pool!: ?NativeH1ClientConnectionPool = None,
+        nativeTlsConfig!: ?NativeTls13ClientConfig = None,
+        explicitHttpProxyConfigured!: Bool = false,
+        explicitHttpsProxyConfigured!: Bool = false,
+        nativeHostOverrides!: ?HashMap<String, String> = None
+    ) {
+        _stdxClientProvider = clientProvider
         _baseUrl = baseUrl
         _defaultHeaders = defaultHeaders
         _cookieStore = cookieStore
@@ -837,7 +911,7 @@ public class RequestBuilder {
                         "stdx request compatibility builder was not materialized"
                     )
                     let req = builder.build()
-                    ClientResponse(_client.send(req))
+                    ClientResponse(_stdxClientProvider.client().send(req))
                 }
 
                 if (selectionDecision.selectedBackend == NATIVE_H1_CLIENT_BACKEND &&

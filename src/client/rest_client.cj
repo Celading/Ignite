@@ -10,8 +10,70 @@ import ignite.native_tls.NativeTls13ClientConfig
 
 // ── RestClient ──
 
+class StdxClientProvider {
+    let _builder: ClientBuilder
+    let _mutex = Mutex()
+    var _client: ?Client = None
+    var _ownsClient: Bool = true
+    var _closed: Bool = false
+    var _materializationCount: Int64 = 0
+
+    init(builder: ClientBuilder) {
+        _builder = builder
+    }
+
+    init(client: Client) {
+        _builder = ClientBuilder()
+        _client = Some(client)
+        _ownsClient = false
+    }
+
+    func client(): Client {
+        var selected: ?Client = None
+        synchronized(_mutex) {
+            if (_closed) {
+                throw Exception("stdx client provider is closed")
+            }
+            match (_client) {
+                case Some(existing) => selected = Some(existing)
+                case None =>
+                    let created = _builder.build()
+                    _client = Some(created)
+                    _materializationCount += 1
+                    selected = Some(created)
+            }
+        }
+        match (selected) {
+            case Some(existing) => existing
+            case None => throw Exception("stdx client provider did not materialize a client")
+        }
+    }
+
+    func close(): Unit {
+        var selected: ?Client = None
+        synchronized(_mutex) {
+            if (!_closed) {
+                _closed = true
+                if (_ownsClient) {
+                    selected = _client
+                }
+                _client = None
+            }
+        }
+        if (let Some(existing) <- selected) {
+            existing.close()
+        }
+    }
+
+    func materializationCount(): Int64 {
+        synchronized(_mutex) {
+            _materializationCount
+        }
+    }
+}
+
 public class RestClient {
-    let _client: Client
+    let _stdxClientProvider: StdxClientProvider
     var _baseUrl: String = ""
     var _defaultHeaders: HashMap<String, String> = HashMap<String, String>()
     var _cookieStore: ?CookieStore = None
@@ -46,7 +108,7 @@ public class RestClient {
     var _nativeTlsH2NextSessionId: Int64 = 1
 
     public init() {
-        _client = ClientBuilder().build()
+        _stdxClientProvider = StdxClientProvider(ClientBuilder())
     }
 
     public init(
@@ -88,7 +150,7 @@ public class RestClient {
                 clientBuilder.httpsProxy(normalizedHttpsProxy)
             }
         }
-        _client = clientBuilder.build()
+        _stdxClientProvider = StdxClientProvider(clientBuilder)
     }
 
     public func baseUrl(url: String): RestClient {
@@ -741,7 +803,7 @@ public class RestClient {
 
     public func request(): RequestBuilder {
         let builder = RequestBuilder(
-            _client,
+            _stdxClientProvider,
             _baseUrl,
             _defaultHeaders,
             _cookieStore,
@@ -799,7 +861,7 @@ public class RestClient {
         _nativeH2Pool.close()
         _nativeTlsH1Pool.close()
         _nativeTlsH2Pool.close()
-        _client.close()
+        _stdxClientProvider.close()
     }
 
     func removeNativeH2Session(sessionId: Int64): Unit {

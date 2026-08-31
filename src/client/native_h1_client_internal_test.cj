@@ -1,7 +1,105 @@
 package ignite.client
 
+import std.net.{IPSocketAddress, TcpServerSocket}
+
 @Test
 public class NativeH1ClientInternalTestSuite {
+    @TestCase
+    public func testNativeOnlyRestClientLeavesStdxClientUnmaterialized(): Unit {
+        let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+        listener.bind()
+        let port = (listener.localAddress as IPSocketAddress)?.port ??
+            throw Exception("native provider isolation could not reserve loopback port")
+        let serverFuture = spawn {
+            let socket = listener.accept()
+            socket.readTimeout = Some(Duration.second * 2)
+            socket.writeTimeout = Some(Duration.second * 2)
+            try {
+                let request = Array<UInt8>(2048, repeat: 0)
+                let _ = socket.read(request)
+                socket.write(
+                    ("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n" +
+                    "Connection: close\r\n\r\nnative-ok").toArray()
+                )
+            } finally {
+                try { socket.close() } catch (_: Exception) {}
+            }
+        }
+        let client = RestClient(
+            readTimeout: Duration.second * 2,
+            writeTimeout: Duration.second * 2,
+            poolSize: 1
+        ).allowExperimentalTransport()
+            .preferTransportBackend(NATIVE_H1_CLIENT_BACKEND)
+        try {
+            @Assert(client._stdxClientProvider.materializationCount(), Int64(0))
+            let response = client.get("http://127.0.0.1:${port}/native-only")
+            @Assert(response.status, UInt16(200))
+            @Assert(response.body(), "native-ok")
+            @Assert(client._stdxClientProvider.materializationCount(), Int64(0))
+            let _ = serverFuture.get(Duration.second * 2)
+        } finally {
+            client.close()
+            try { listener.close() } catch (_: Exception) {}
+        }
+        @Assert(client._stdxClientProvider.materializationCount(), Int64(0))
+    }
+
+    @TestCase
+    public func testStdxRestClientMaterializesOneOwnedClientAtDispatch(): Unit {
+        let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+        listener.bind()
+        let port = (listener.localAddress as IPSocketAddress)?.port ??
+            throw Exception("stdx provider materialization could not reserve loopback port")
+        let serverFuture = spawn {
+            for (turn in 1..3) {
+                let socket = listener.accept()
+                socket.readTimeout = Some(Duration.second * 2)
+                socket.writeTimeout = Some(Duration.second * 2)
+                try {
+                    let request = Array<UInt8>(2048, repeat: 0)
+                    let _ = socket.read(request)
+                    let body = "stdx-ok-${turn}"
+                    socket.write(
+                        ("HTTP/1.1 200 OK\r\nContent-Length: ${body.toArray().size}\r\n" +
+                        "Connection: close\r\n\r\n${body}").toArray()
+                    )
+                } finally {
+                    try { socket.close() } catch (_: Exception) {}
+                }
+            }
+        }
+        let client = RestClient(
+            readTimeout: Duration.second * 2,
+            writeTimeout: Duration.second * 2,
+            poolSize: 1,
+            noProxy: true
+        )
+        try {
+            @Assert(client._stdxClientProvider.materializationCount(), Int64(0))
+            let first = client.get("http://127.0.0.1:${port}/stdx-one")
+            @Assert(first.status, UInt16(200))
+            @Assert(first.body(), "stdx-ok-1")
+            @Assert(client._stdxClientProvider.materializationCount(), Int64(1))
+            let second = client.get("http://127.0.0.1:${port}/stdx-two")
+            @Assert(second.status, UInt16(200))
+            @Assert(second.body(), "stdx-ok-2")
+            @Assert(client._stdxClientProvider.materializationCount(), Int64(1))
+            let _ = serverFuture.get(Duration.second * 2)
+        } finally {
+            client.close()
+            try { listener.close() } catch (_: Exception) {}
+        }
+        @Assert(client._stdxClientProvider.materializationCount(), Int64(1))
+        var rejectedAfterClose = false
+        try {
+            let _ = client._stdxClientProvider.client()
+        } catch (e: Exception) {
+            rejectedAfterClose = e.message == "stdx client provider is closed"
+        }
+        @Assert(rejectedAfterClose, true)
+    }
+
     @TestCase
     public func testRetryAfterDeltaSecondsAreStrictAndBounded(): Unit {
         @Assert(parseRetryAfterValueMsAt("1", 1200, 0), Int64(1000))
