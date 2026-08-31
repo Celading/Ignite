@@ -180,6 +180,56 @@ public class ProxyMiddlewareTestSuite {
     }
 
     @TestCase
+    public func testProxyMiddlewarePreservesOwnedResponseFieldOrderAndFiltersHopByHopFields(): Unit {
+        let upstreamPort = choosePort(1861)
+        let proxyPort = choosePort(1862)
+
+        let upstream = App(config: Config())
+        upstream.get("/up/owned-response-fields", { ctx =>
+            _ = ctx.addHeader("set-cookie", "first=one; Path=/")
+            _ = ctx.addHeader("set-cookie", "second=two; Path=/")
+            _ = ctx.setHeader("keep-alive", "timeout=5")
+            _ = ctx.setHeader("x-keep-me", "kept")
+            _ = ctx.sendString("owned-response-fields")
+        })
+
+        let proxy = App(config: Config())
+        proxy.use(proxyMiddleware(
+            ProxyConfig(
+                "http://127.0.0.1:${upstreamPort}",
+                pathRewrite: [("/proxy", "/up")]
+            )
+        ))
+
+        let upstreamFuture = spawn {
+            upstream.listen("127.0.0.1", upstreamPort)
+        }
+        let proxyFuture = spawn {
+            proxy.listen("127.0.0.1", proxyPort)
+        }
+
+        try {
+            let resp = sendRawProxyHttpWithRetry(
+                proxyPort,
+                "GET",
+                "/proxy/owned-response-fields",
+                []
+            )
+            let cookies = resp.headerValues("set-cookie")
+            @Assert(resp.status, UInt16(200))
+            @Assert(resp.bodyText, "owned-response-fields")
+            @Assert(cookies.size, 2)
+            @Assert(cookies[0], "first=one; Path=/")
+            @Assert(cookies[1], "second=two; Path=/")
+            @Assert(resp.header("keep-alive") ?? "", "")
+            @Assert(resp.header("x-keep-me") ?? "", "kept")
+        } finally {
+            shutdownApp(upstream, upstreamFuture)
+            shutdownApp(proxy, proxyFuture)
+        }
+    }
+
+    @TestCase
     public func testProxyMiddlewareRecordsIoDriverProxyLocalErrorResponseDecisionInLocals(): Unit {
         let upstreamPort = choosePort(1855)
         let proxyPort = choosePort(1856)
@@ -1385,6 +1435,7 @@ public class ProxyMiddlewareTestSuite {
 
         let status = parseProxyStatusCode(lines[0])
         let headers = HashMap<String, String>()
+        let headerFields = ArrayList<(String, String)>()
         var i: Int64 = 1
         while (i < lines.size) {
             let line = lines[i]
@@ -1392,6 +1443,7 @@ public class ProxyMiddlewareTestSuite {
             if (colonIdx > 0) {
                 let key = line[..colonIdx].trimAscii().toAsciiLower()
                 let value = line[colonIdx + 1..line.size].trimAscii()
+                headerFields.add((key, value))
                 headers.add(key, value)
             }
             i += 1
@@ -1402,7 +1454,7 @@ public class ProxyMiddlewareTestSuite {
         } else {
             rawBody
         }
-        ProxyRawHttpResponse(status, headers, bodyText)
+        ProxyRawHttpResponse(status, headers, headerFields, bodyText)
     }
 
     func parseProxyStatusCode(statusLine: String): UInt16 {
@@ -1543,16 +1595,34 @@ public class ProxyMiddlewareTestSuite {
 class ProxyRawHttpResponse {
     let status: UInt16
     let headers: HashMap<String, String>
+    let headerFields: ArrayList<(String, String)>
     let bodyText: String
 
-    init(status: UInt16, headers: HashMap<String, String>, bodyText: String) {
+    init(
+        status: UInt16,
+        headers: HashMap<String, String>,
+        headerFields: ArrayList<(String, String)>,
+        bodyText: String
+    ) {
         this.status = status
         this.headers = headers
+        this.headerFields = headerFields
         this.bodyText = bodyText
     }
 
     func header(name: String): ?String {
         headers.get(name.trimAscii().toAsciiLower())
+    }
+
+    func headerValues(name: String): ArrayList<String> {
+        let values = ArrayList<String>()
+        let normalizedName = name.trimAscii().toAsciiLower()
+        for ((candidateName, value) in headerFields) {
+            if (candidateName == normalizedName) {
+                values.add(value)
+            }
+        }
+        values
     }
 }
 

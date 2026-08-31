@@ -14,7 +14,7 @@ import ignite.{
     IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY
 }
 import ignite.api2
-import stdx.net.http.{ClientBuilder, HttpHeaders, HttpRequestBuilder, HttpResponse}
+import stdx.net.http.{Client, ClientBuilder, HttpHeaders, HttpRequestBuilder, HttpResponse}
 import stdx.net.tls.TlsClientConfig
 import std.collection.ArrayList
 import std.env.getVariable
@@ -121,14 +121,55 @@ class ProxyBufferedBodyTooLargeException <: Exception {
     }
 }
 
-public func proxyMiddleware(config: ProxyConfig): Handler {
-    let builder = ClientBuilder()
-        .readTimeout(config.timeout)
-        .writeTimeout(config.timeout)
-    if (let Some(tc) <- config.tlsConfig) {
-        builder.tlsConfig(tc)
+class ProxyResponseView {
+    let status: UInt16
+    let headerFields: Array<(String, String)>
+    let body: InputStream
+    let bodySize: ?Int64
+
+    init(
+        status: UInt16,
+        headerFields: Array<(String, String)>,
+        body: InputStream,
+        bodySize: ?Int64
+    ) {
+        this.status = status
+        this.headerFields = headerFields
+        this.body = body
+        this.bodySize = bodySize
     }
-    let client = builder.build()
+}
+
+class StdxProxyClientProviderAdapter {
+    let _client: Client
+
+    init(config: ProxyConfig) {
+        let builder = ClientBuilder()
+            .readTimeout(config.timeout)
+            .writeTimeout(config.timeout)
+        if (let Some(tc) <- config.tlsConfig) {
+            builder.tlsConfig(tc)
+        }
+        _client = builder.build()
+    }
+
+    func send(requestBuilder: HttpRequestBuilder): ProxyResponseView {
+        adaptStdxProxyResponse(_client.send(requestBuilder.build()))
+    }
+}
+
+func adaptStdxProxyResponse(resp: HttpResponse): ProxyResponseView {
+    let fields = ArrayList<(String, String)>()
+    for ((name, values) in resp.headers) {
+        for (value in values) {
+            fields.add((name, value))
+        }
+    }
+    ProxyResponseView(resp.status, fields.toArray(), resp.body, resp.bodySize)
+}
+
+public func proxyMiddleware(config: ProxyConfig): Handler {
+    let clientProvider = StdxProxyClientProviderAdapter(config)
 
     { ctx: Ctx =>
         var targetPath = ctx.path
@@ -151,7 +192,7 @@ public func proxyMiddleware(config: ProxyConfig): Handler {
             reqBuilder.addHeaders(outboundHeaders)
 
             try {
-                let resp = client.send(reqBuilder.build())
+                let resp = clientProvider.send(reqBuilder)
                 relayProxyResponse(ctx, resp)
             } finally {
                 closeProxyRequestBodyAttachment(bodyAttachment)
@@ -450,15 +491,13 @@ func detectDefaultProxyTempDir(): String {
     "/tmp"
 }
 
-func relayProxyResponse(ctx: Ctx, resp: HttpResponse): Unit {
+func relayProxyResponse(ctx: Ctx, resp: ProxyResponseView): Unit {
     let carrier = ctx.currentRequestCarrier()
     observeProxyResponseBody(ctx, resp)
     observeProxyDownstreamBody(ctx, resp)
     _ = ctx.status(resp.status)
-    for ((name, values) in buildProxyResponseHeaders(ctx, resp)) {
-        for (value in values) {
-            carrier.addResponseHeader(name, value)
-        }
+    for ((name, value) in buildProxyResponseHeaderFields(ctx, resp)) {
+        carrier.addResponseHeader(name, value)
     }
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
         return
@@ -557,7 +596,7 @@ func joinProxyIoDriverLocalValues(values: Array<String>): String {
     out
 }
 
-func observeProxyResponseBody(ctx: Ctx, resp: HttpResponse): Unit {
+func observeProxyResponseBody(ctx: Ctx, resp: ProxyResponseView): Unit {
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
         recordProxyResponseBodyMode(ctx, "bodyless")
         recordProxyResponseBodyBytes(ctx, 0)
@@ -573,7 +612,7 @@ func observeProxyResponseBody(ctx: Ctx, resp: HttpResponse): Unit {
     }
 }
 
-func observeProxyDownstreamBody(ctx: Ctx, resp: HttpResponse): Unit {
+func observeProxyDownstreamBody(ctx: Ctx, resp: ProxyResponseView): Unit {
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
         recordProxyDownstreamBodyMode(ctx, "bodyless")
         recordProxyDownstreamBodyBytes(ctx, 0)
@@ -593,36 +632,37 @@ func observeProxyDownstreamBody(ctx: Ctx, resp: HttpResponse): Unit {
     }
 }
 
-func buildProxyResponseHeaders(ctx: Ctx, resp: HttpResponse): HttpHeaders {
-    let headers = HttpHeaders()
-    let connectionTokens = parseConnectionHeaderTokens(resp.headers)
-    for ((name, values) in resp.headers) {
+func buildProxyResponseHeaderFields(
+    ctx: Ctx,
+    resp: ProxyResponseView
+): Array<(String, String)> {
+    let fields = ArrayList<(String, String)>()
+    let connectionTokens = parseConnectionHeaderFieldTokens(resp.headerFields)
+    for ((name, value) in resp.headerFields) {
         if (shouldSkipProxyResponseHeader(name, connectionTokens)) {
             continue
         }
-        for (value in values) {
-            headers.add(name, value)
-        }
+        fields.add((name, value))
     }
 
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
-        if (let Some(contentLength) <- resp.headers.getFirst("content-length")) {
+        if (let Some(contentLength) <- firstProxyHeaderFieldValue(resp.headerFields, "content-length")) {
             if (contentLength.trimAscii().size > 0) {
-                headers.add("content-length", contentLength)
+                fields.add(("content-length", contentLength))
             }
         }
-        return headers
+        return fields.toArray()
     }
 
     match (resp.bodySize) {
         case Some(size) =>
-            headers.add("content-length", size.toString())
+            fields.add(("content-length", size.toString()))
         case None =>
             if (!isHttp2Protocol(ctx.protocol)) {
-                headers.add("transfer-encoding", "chunked")
+                fields.add(("transfer-encoding", "chunked"))
             }
     }
-    headers
+    fields.toArray()
 }
 
 func shouldForwardRequestBody(ctx: Ctx): Bool {
@@ -661,22 +701,6 @@ func shouldSkipProxyResponseHeader(name: String, connectionTokens: ArrayList<Str
     containsHeaderName(connectionTokens, normalized)
 }
 
-func parseConnectionHeaderTokens(headers: HttpHeaders): ArrayList<String> {
-    let tokens = ArrayList<String>()
-    for (value in headers.get("connection")) {
-        for (part in value.split(",")) {
-            let token = part.trimAscii().toAsciiLower()
-            if (token.size == 0) {
-                continue
-            }
-            if (!containsHeaderName(tokens, token)) {
-                tokens.add(token)
-            }
-        }
-    }
-    tokens
-}
-
 func parseConnectionHeaderFieldTokens(
     fields: Array<(String, String)>
 ): ArrayList<String> {
@@ -696,6 +720,19 @@ func parseConnectionHeaderFieldTokens(
         }
     }
     tokens
+}
+
+func firstProxyHeaderFieldValue(
+    fields: Array<(String, String)>,
+    targetName: String
+): ?String {
+    let normalizedTarget = targetName.trimAscii().toAsciiLower()
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() == normalizedTarget) {
+            return Some(value)
+        }
+    }
+    None
 }
 
 func containsHeaderName(values: ArrayList<String>, target: String): Bool {
