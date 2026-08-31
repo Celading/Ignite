@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ignite Native WSS Browser Probe</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 3rem auto; padding: 0 1rem; }
+  code, pre { background: #f3f4f6; padding: .2rem .4rem; border-radius: .3rem; }
+  pre { padding: 1rem; white-space: pre-wrap; }
+  .pass { color: #087a32; } .fail { color: #b42318; }
+</style>
+<h1>Ignite Native WSS Browser Probe</h1>
+<p id="target"></p>
+<pre id="receipt">starting</pre>
+<script>
+  const query = new URLSearchParams(location.search);
+  const port = query.get("port") || "19484";
+  const url = `wss://localhost:${port}/autobahn`;
+  const receipt = document.querySelector("#receipt");
+  document.querySelector("#target").textContent = url;
+  const steps = [];
+  const settle = (ok, detail) => {
+    receipt.className = ok ? "pass" : "fail";
+    receipt.textContent = `browser=${navigator.userAgent}\nendpoint=${url}\n${steps.join("\n")}\nresult=${ok ? "accepted" : "failed"}${detail ? `\ndetail=${detail}` : ""}`;
+    document.title = ok ? "PASS Ignite Native WSS" : "FAIL Ignite Native WSS";
+    document.body.dataset.result = ok ? "accepted" : "failed";
+  };
+  try {
+    const ws = new WebSocket(url);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => { steps.push("upgrade=101"); ws.send("browser-text"); };
+    ws.onmessage = event => {
+      if (typeof event.data === "string") {
+        if (event.data !== "browser-text") return settle(false, "text echo mismatch");
+        steps.push("text=echo");
+        ws.send(new Uint8Array([0, 1, 2, 253, 254, 255]));
+      } else {
+        const actual = Array.from(new Uint8Array(event.data)).join(",");
+        if (actual !== "0,1,2,253,254,255") return settle(false, "binary echo mismatch");
+        steps.push("binary=echo");
+        ws.close(1000, "browser-done");
+      }
+    };
+    ws.onclose = event => {
+      steps.push(`close=${event.code}`);
+      settle(event.code === 1000, event.reason || "");
+    };
+    ws.onerror = () => settle(false, "WebSocket error; trust the localhost test certificate first");
+  } catch (error) { settle(false, String(error)); }
+</script>
+</html>

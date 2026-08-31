@@ -1,0 +1,41 @@
+# Native H1 WSS Conformance Harness
+
+This sample runs Ignite's explicit Native TLS H1 WebSocket server as a
+long-lived text/binary echo testee. It separates three evidence levels:
+
+1. `./run.sh smoke` builds the sample and runs a dependency-free Python TLS
+   1.3/RFC 6455 probe;
+2. `./run.sh browser` also serves `browser.html` and prints the local
+   certificate-trust URL plus the browser test URL;
+3. `./run.sh autobahn` uses the pinned official Autobahn Docker image with one
+   CPU, 512 MiB memory and cases `1.*` through `7.*` only.
+
+The default is `smoke`. Every mode prints UTC stages, writes receipts under
+`/tmp/ignite-native-wss-conformance-receipt`, and cleans up its child
+processes. Override ports or receipt location with:
+
+```bash
+IGNITE_WSS_PORT=19484 \
+IGNITE_WSS_BROWSER_HTTP_PORT=19485 \
+IGNITE_WSS_RECEIPT_DIR=/tmp/ignite-wss-receipt \
+./manual/samples/native_wss_conformance/run.sh smoke
+```
+
+For the browser mode, first visit the printed HTTPS health URL and explicitly
+trust the repository's self-signed, test-only localhost certificate. Then open
+the printed HTTP page. A valid receipt ends with `result=accepted` in the page
+and changes its title to `PASS Ignite Native WSS`.
+
+The Autobahn mode deliberately excludes mass/performance and
+permessage-deflate families. A generated report is bounded evidence for the
+selected cases, not a full Autobahn certification, browser matrix, production
+certificate assessment, RFC 8441 result or release claim. The certificate and
+private key under `testdata/tls/` are public test fixtures and must never be
+used in production.
+
+The runner exits non-zero when any selected case is `FAILED`, `NON-STRICT` or
+`UNIMPLEMENTED`. `IGNITE_AUTOBAHN_CASES_JSON` may narrow a diagnostic replay,
+but the default bounded receipt remains `1.*` through `7.*`. The official
+image's frozen TLS client does not currently advertise ALPN; if Ignite refuses
+that ClientHello, the report honestly records opening-handshake failures rather
+than re-running the suite over cleartext and calling it WSS conformance.
