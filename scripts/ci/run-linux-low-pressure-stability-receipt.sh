@@ -8,6 +8,7 @@ CJPM_BIN="${IGNITE_LOW_PRESSURE_CJPM_BIN:-cjpm}"
 CJC_BIN="${IGNITE_LOW_PRESSURE_CJC_BIN:-cjc}"
 CYCLE_RUNNER="${IGNITE_LOW_PRESSURE_CYCLE_RUNNER:-${ROOT}/scripts/ci/run-stability-receipt.sh}"
 COMPILE_RUNNER="${IGNITE_LOW_PRESSURE_COMPILE_RUNNER:-${ROOT}/scripts/ci/run-linux-low-pressure-compile-once.sh}"
+MEMORY_PREFLIGHT_PROBE="${ROOT}/scripts/ci/probe-linux-effective-memory.sh"
 H1_PROBE="${IGNITE_LOW_PRESSURE_H1_PROBE:-${ROOT}/manual/samples/native_h1_small_heap_hardening/probe.sh}"
 TLS_PROBE="${IGNITE_LOW_PRESSURE_TLS_PROBE:-${ROOT}/manual/samples/native_tls_pool_hardening/probe.sh}"
 TEST_MODE="${IGNITE_LOW_PRESSURE_TEST_MODE:-0}"
@@ -127,7 +128,7 @@ usage() {
 Usage: scripts/ci/run-linux-low-pressure-stability-receipt.sh \
   --output-dir <new-dir> --expected-head <40-hex-commit>
 
-This Linux-only controller has a fixed HQ-0970 production contract: one
+This Linux-only controller has a fixed HQ-0970/HQ-0971 production contract: one
 3600-second wall-clock window, one compile, one cycle at a time, cgroup-v2
 CPU quota, live memory/OOM/disk watchdogs, and equal active/cooldown duty.
 Production thresholds cannot be weakened through command-line options.
@@ -998,11 +999,57 @@ prepare_cgroup() {
   return 0
 }
 
+ledger_field() {
+  local file="${1:-}" key="${2:-}"
+  awk -F= -v key="${key}" '$1 == key { sub(/^[^=]*=/, ""); print; found=1; exit } END { if (!found) exit 1 }' "${file}"
+}
+
 resource_gate() {
-  local disk load
+  local disk load memory_ledger="${OUT}/memory-preflight.txt" memory_exit memory_root
   RESOURCE_GATE_REASON=unknown
-  printf 'status=STARTED\n' >"${OUT}/resource-gate.txt"
-  compute_memory_truth || { RESOURCE_GATE_REASON=memory-observation; return 1; }
+  {
+    echo 'receipt_schema=ignite-linux-low-pressure-resource-gate-v2'
+    echo 'status=STARTED'
+  } >"${OUT}/resource-gate.txt"
+  if [[ "${TEST_MODE}" == 1 ]]; then
+    memory_root="${CGROUP_PARENT}"
+    if bash "${MEMORY_PREFLIGHT_PROBE_REAL}" --output "${memory_ledger}" \
+      --cgroup-root "${memory_root}" --cgroup-path "${CGROUP_PARENT}" \
+      --min-assigned-mib "${MIN_ASSIGNED_MEMORY_MIB}" \
+      --min-available-mib "${MIN_START_AVAILABLE_MIB}" --test-mode \
+      --test-host-total-mib "${IGNITE_LOW_PRESSURE_TEST_HOST_TOTAL_MIB:-16384}" \
+      --test-host-available-mib "${IGNITE_LOW_PRESSURE_TEST_HOST_AVAILABLE_MIB:-12288}"; then
+      memory_exit=0
+    else
+      memory_exit=$?
+    fi
+  else
+    memory_root=/sys/fs/cgroup
+    if bash "${MEMORY_PREFLIGHT_PROBE_REAL}" --output "${memory_ledger}" \
+      --cgroup-root "${memory_root}" --cgroup-path "${CGROUP_PARENT}" \
+      --min-assigned-mib "${MIN_ASSIGNED_MEMORY_MIB}" \
+      --min-available-mib "${MIN_START_AVAILABLE_MIB}"; then
+      memory_exit=0
+    else
+      memory_exit=$?
+    fi
+  fi
+  {
+    echo 'memory_preflight_receipt=memory-preflight.txt'
+    echo "memory_preflight_status=$(ledger_field "${memory_ledger}" status 2>/dev/null || echo unavailable)"
+    echo "memory_preflight_first_failed_predicate=$(ledger_field "${memory_ledger}" first_failed_predicate 2>/dev/null || echo unavailable)"
+  } >>"${OUT}/resource-gate.txt"
+  if [[ "${memory_exit}" -ne 0 ]]; then
+    RESOURCE_GATE_REASON="$(ledger_field "${memory_ledger}" failure_reason 2>/dev/null || echo memory-observation)"
+    return 1
+  fi
+  HOST_TOTAL_MIB="$(ledger_field "${memory_ledger}" host_total_memory_mib)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
+  HOST_AVAILABLE_MIB="$(ledger_field "${memory_ledger}" host_available_memory_mib)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
+  CGROUP_ASSIGNED_MIB="$(ledger_field "${memory_ledger}" cgroup_assigned_memory_mib)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
+  CGROUP_REMAINING_MIB="$(ledger_field "${memory_ledger}" cgroup_remaining_memory_mib)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
+  CGROUP_MEMORY_LIMIT_TRACE="$(ledger_field "${memory_ledger}" cgroup_memory_limit_trace)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
+  ASSIGNED_MEMORY_MIB="$(ledger_field "${memory_ledger}" effective_assigned_memory_mib)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
+  EFFECTIVE_AVAILABLE_MIB="$(ledger_field "${memory_ledger}" effective_available_memory_mib)" || { RESOURCE_GATE_REASON=memory-ledger-shape; return 1; }
   read_disk_truth || { RESOURCE_GATE_REASON=disk-observation; return 1; }
   disk="${EFFECTIVE_DISK_MIB}"
   load="$(load_one 2>/dev/null || true)"
@@ -1138,6 +1185,8 @@ write_environment() {
     echo "cycle_runner_sha256=${CYCLE_RUNNER_HASH_BEFORE}"
     echo "compile_runner_realpath=${COMPILE_RUNNER_REAL}"
     echo "compile_runner_sha256=${COMPILE_RUNNER_HASH_BEFORE}"
+    echo "memory_preflight_probe_realpath=${MEMORY_PREFLIGHT_PROBE_REAL}"
+    echo "memory_preflight_probe_sha256=${MEMORY_PREFLIGHT_PROBE_HASH_BEFORE}"
     echo "h1_probe_realpath=${H1_PROBE_REAL}"
     echo "h1_probe_sha256=${H1_PROBE_HASH_BEFORE}"
     echo "tls_probe_realpath=${TLS_PROBE_REAL}"
@@ -1188,6 +1237,7 @@ verify_tool_truth() {
   [[ "$(portable_sha256 "${RUNNER_REAL}")" == "${RUNNER_HASH_BEFORE}" ]] || return 1
   [[ "$(portable_sha256 "${CYCLE_RUNNER_REAL}")" == "${CYCLE_RUNNER_HASH_BEFORE}" ]] || return 1
   [[ "$(portable_sha256 "${COMPILE_RUNNER_REAL}")" == "${COMPILE_RUNNER_HASH_BEFORE}" ]] || return 1
+  [[ "$(portable_sha256 "${MEMORY_PREFLIGHT_PROBE_REAL}")" == "${MEMORY_PREFLIGHT_PROBE_HASH_BEFORE}" ]] || return 1
   [[ "$(portable_sha256 "${H1_PROBE_REAL}")" == "${H1_PROBE_HASH_BEFORE}" ]] || return 1
   [[ "$(portable_sha256 "${TLS_PROBE_REAL}")" == "${TLS_PROBE_HASH_BEFORE}" ]] || return 1
   [[ "$(portable_sha256 "${CJPM_REAL}")" == "${CJPM_HASH_BEFORE}" ]] || return 1
@@ -1214,6 +1264,7 @@ verify_tool_truth() {
     echo "runner_sha256=${RUNNER_HASH_BEFORE}"
     echo "cycle_runner_sha256=${CYCLE_RUNNER_HASH_BEFORE}"
     echo "compile_runner_sha256=${COMPILE_RUNNER_HASH_BEFORE}"
+    echo "memory_preflight_probe_sha256=${MEMORY_PREFLIGHT_PROBE_HASH_BEFORE}"
     echo "h1_probe_sha256=${H1_PROBE_HASH_BEFORE}"
     echo "tls_probe_sha256=${TLS_PROBE_HASH_BEFORE}"
     echo "cjpm_sha256=${CJPM_HASH_BEFORE}"
@@ -1589,10 +1640,11 @@ if [[ "${GIT_DIRTY_COUNT}" -ne 0 ]]; then
   [[ "${TEST_MODE}" == 1 && "${IGNITE_LOW_PRESSURE_TEST_ALLOW_DIRTY:-0}" == 1 ]] || refuse git-dirty
 fi
 
-[[ -f "${CYCLE_RUNNER}" && -f "${COMPILE_RUNNER}" && -f "${H1_PROBE}" && -f "${TLS_PROBE}" ]] || refuse input-file-missing
+[[ -f "${CYCLE_RUNNER}" && -f "${COMPILE_RUNNER}" && -f "${MEMORY_PREFLIGHT_PROBE}" && -f "${H1_PROBE}" && -f "${TLS_PROBE}" ]] || refuse input-file-missing
 RUNNER_REAL="$(canonical_path "${BASH_SOURCE[0]}")"
 CYCLE_RUNNER_REAL="$(canonical_path "${CYCLE_RUNNER}" 2>/dev/null || true)"
 COMPILE_RUNNER_REAL="$(canonical_path "${COMPILE_RUNNER}" 2>/dev/null || true)"
+MEMORY_PREFLIGHT_PROBE_REAL="$(canonical_path "${MEMORY_PREFLIGHT_PROBE}" 2>/dev/null || true)"
 H1_PROBE_REAL="$(canonical_path "${H1_PROBE}" 2>/dev/null || true)"
 TLS_PROBE_REAL="$(canonical_path "${TLS_PROBE}" 2>/dev/null || true)"
 CJPM_REAL="$(resolve_command "${CJPM_BIN}" || true)"
@@ -1629,7 +1681,7 @@ else
   HASH_REAL="$(resolve_command shasum || true)"
   HASH_MODE=shasum
 fi
-for path in "${RUNNER_REAL}" "${CYCLE_RUNNER_REAL}" "${COMPILE_RUNNER_REAL}" "${H1_PROBE_REAL}" "${TLS_PROBE_REAL}" \
+for path in "${RUNNER_REAL}" "${CYCLE_RUNNER_REAL}" "${COMPILE_RUNNER_REAL}" "${MEMORY_PREFLIGHT_PROBE_REAL}" "${H1_PROBE_REAL}" "${TLS_PROBE_REAL}" \
   "${CJPM_REAL}" "${CJC_REAL}" "${SETSID_REAL}" "${NICE_REAL}" "${IONICE_REAL}" \
   "${FLOCK_REAL}" "${TRUE_REAL}" "${TEE_REAL}" "${CURL_REAL}" "${LSOF_REAL}" \
   "${PGREP_REAL}" "${PS_REAL}" "${HASH_REAL}"; do
@@ -1639,6 +1691,7 @@ if [[ "${TEST_MODE}" == 1 ]]; then [[ -n "${TEST_SETSID_REAL}" && -f "${TEST_SET
 RUNNER_HASH_BEFORE="$(portable_sha256 "${RUNNER_REAL}")"
 CYCLE_RUNNER_HASH_BEFORE="$(portable_sha256 "${CYCLE_RUNNER_REAL}")"
 COMPILE_RUNNER_HASH_BEFORE="$(portable_sha256 "${COMPILE_RUNNER_REAL}")"
+MEMORY_PREFLIGHT_PROBE_HASH_BEFORE="$(portable_sha256 "${MEMORY_PREFLIGHT_PROBE_REAL}")"
 H1_PROBE_HASH_BEFORE="$(portable_sha256 "${H1_PROBE_REAL}")"
 TLS_PROBE_HASH_BEFORE="$(portable_sha256 "${TLS_PROBE_REAL}")"
 CJPM_HASH_BEFORE="$(portable_sha256 "${CJPM_REAL}")"

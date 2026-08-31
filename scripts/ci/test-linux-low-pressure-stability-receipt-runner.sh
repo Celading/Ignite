@@ -201,6 +201,12 @@ run_case cpu-readback-refused REFUSED 42 IGNITE_LOW_PRESSURE_TEST_CPU_MAX_READBA
 
 run_case start-memory-refused REFUSED 42 IGNITE_LOW_PRESSURE_TEST_HOST_AVAILABLE_MIB=4096
 [[ "$(field "${LAST_OUT}/result.txt" reason)" == resource-gate-available-memory ]] || fail 'start memory refusal reason mismatch'
+[[ "$(field "${LAST_OUT}/memory-preflight.txt" first_failed_predicate)" == effective_available_memory_minimum ]] || fail 'start memory refusal predicate missing'
+[[ "$(field "${LAST_OUT}/memory-preflight.txt" effective_available_memory_mib)" == 4096 ]] || fail 'start memory refusal observation missing'
+
+run_case malformed-memory-max-refused REFUSED 42 IGNITE_LOW_PRESSURE_TEST_PARENT_MEMORY_MAX_BYTES=malformed
+[[ "$(field "${LAST_OUT}/result.txt" reason)" == resource-gate-cgroup-memory-max-invalid ]] || fail 'malformed memory.max refusal reason mismatch'
+[[ "$(field "${LAST_OUT}/memory-preflight.txt" first_failed_predicate)" == cgroup_memory_max_shape ]] || fail 'malformed memory.max predicate missing'
 
 run_case lock-refused REFUSED 42 IGNITE_LOW_PRESSURE_TEST_LOCK_BUSY=1
 [[ "$(field "${LAST_OUT}/result.txt" reason)" == exclusive-lock-busy ]] || fail 'lock refusal reason mismatch'
