@@ -15,6 +15,7 @@ HOST = os.environ.get("IGNITE_WSS_PROBE_HOST", "localhost")
 PORT = int(os.environ.get("IGNITE_WSS_PORT", "19484"))
 CERT = os.environ["IGNITE_WSS_CERT"]
 PATH = "/autobahn"
+ALPN_MODE = os.environ.get("IGNITE_WSS_PROBE_ALPN", "http/1.1").strip().lower()
 KEY = base64.b64encode(bytes(range(16))).decode("ascii")
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -69,10 +70,20 @@ def main() -> None:
     context = ssl.create_default_context(cafile=CERT)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.maximum_version = ssl.TLSVersion.TLSv1_3
-    context.set_alpn_protocols(["http/1.1"])
+    if ALPN_MODE == "http/1.1":
+        context.set_alpn_protocols(["http/1.1"])
+    elif ALPN_MODE != "none":
+        raise RuntimeError(
+            "IGNITE_WSS_PROBE_ALPN must be 'http/1.1' or 'none'"
+        )
     with socket.create_connection((HOST, PORT), timeout=5) as raw:
         with context.wrap_socket(raw, server_hostname="localhost") as sock:
             sock.settimeout(5)
+            selected_alpn = sock.selected_alpn_protocol()
+            if ALPN_MODE == "http/1.1" and selected_alpn != "http/1.1":
+                raise RuntimeError(f"ALPN mismatch: selected={selected_alpn!r}")
+            if ALPN_MODE == "none" and selected_alpn is not None:
+                raise RuntimeError(f"expected no ALPN: selected={selected_alpn!r}")
             request = (
                 f"GET {PATH} HTTP/1.1\r\n"
                 f"Host: localhost:{PORT}\r\n"
@@ -112,7 +123,7 @@ def main() -> None:
             if opcode != 0x8 or payload[:2] != struct.pack("!H", 1000):
                 raise RuntimeError(f"close mismatch: opcode={opcode} payload={payload!r}")
             print(
-                "tls=TLSv1.3;alpn=http/1.1;upgrade=101;ping=pong;"
+                f"tls=TLSv1.3;alpn={selected_alpn or 'none'};upgrade=101;ping=pong;"
                 "text=echo;binary=echo;close=1000;result=accepted"
             )
 

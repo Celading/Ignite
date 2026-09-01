@@ -71,9 +71,15 @@ start_server() {
 }
 
 run_smoke() {
-  stage smoke "client=python-stdlib-tls13"
-  IGNITE_WSS_PORT="${PORT}" IGNITE_WSS_CERT="${CERT}" \
+  stage smoke "client=python-stdlib-tls13 alpn=http/1.1"
+  IGNITE_WSS_PORT="${PORT}" IGNITE_WSS_CERT="${CERT}" IGNITE_WSS_PROBE_ALPN=http/1.1 \
     python3 "${SAMPLE_DIR}/probe.py" | tee "${RECEIPT_DIR}/smoke.txt"
+}
+
+run_no_alpn_smoke() {
+  stage no-alpn-smoke "client=python-stdlib-tls13 alpn=none expected=http/1.1-fallback"
+  IGNITE_WSS_PORT="${PORT}" IGNITE_WSS_CERT="${CERT}" IGNITE_WSS_PROBE_ALPN=none \
+    python3 "${SAMPLE_DIR}/probe.py" | tee "${RECEIPT_DIR}/no-alpn-smoke.txt"
 }
 
 run_browser() {
@@ -105,7 +111,7 @@ run_autobahn() {
   "exclude-agent-cases": {}
 }
 JSON
-  stage autobahn-start "image=${IMAGE} cases=1.*..7.* cpu=1 memory=512m"
+  stage autobahn-start "image=${IMAGE} cases=${AUTOBAHN_CASES_JSON} cpu=1 memory=512m"
   if [[ "$(uname -s)" == "Linux" ]]; then
     docker run --rm \
       --platform linux/amd64 \
@@ -148,6 +154,11 @@ case "${MODE}" in
     start_server
     run_smoke
     ;;
+  no-alpn)
+    build_server
+    start_server
+    run_no_alpn_smoke
+    ;;
   browser)
     build_server
     start_server
@@ -158,10 +169,11 @@ case "${MODE}" in
     build_server
     start_server
     run_smoke
+    run_no_alpn_smoke
     run_autobahn
     ;;
   *)
-    echo "usage: $0 {build|serve|smoke|browser|autobahn}" >&2
+    echo "usage: $0 {build|serve|smoke|no-alpn|browser|autobahn}" >&2
     exit 64
     ;;
 esac

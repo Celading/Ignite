@@ -1,13 +1,16 @@
 # Native H1 WSS Conformance Harness
 
 This sample runs Ignite's explicit Native TLS H1 WebSocket server as a
-long-lived text/binary echo testee. It separates three evidence levels:
+long-lived text/binary echo testee. It separates four evidence levels:
 
 1. `./run.sh smoke` builds the sample and runs a dependency-free Python TLS
    1.3/RFC 6455 probe;
-2. `./run.sh browser` also serves `browser.html` and prints the local
+2. `./run.sh no-alpn` repeats the same real WSS exchange with an RFC 8446
+   ClientHello that omits ALPN, proving the explicit HTTP/1.1-only fallback;
+3. `./run.sh browser` also serves `browser.html` and prints the local
    certificate-trust URL plus the browser test URL;
-3. `./run.sh autobahn` uses the pinned official Autobahn Docker image with one
+4. `./run.sh autobahn` runs both smoke variants, then uses the pinned official
+   Autobahn Docker image with one
    CPU, 512 MiB memory and cases `1.*` through `7.*` only.
 
 The default is `smoke`. Every mode prints UTC stages, writes receipts under
@@ -36,6 +39,7 @@ used in production.
 The runner exits non-zero when any selected case is `FAILED`, `NON-STRICT` or
 `UNIMPLEMENTED`. `IGNITE_AUTOBAHN_CASES_JSON` may narrow a diagnostic replay,
 but the default bounded receipt remains `1.*` through `7.*`. The official
-image's frozen TLS client does not currently advertise ALPN; if Ignite refuses
-that ClientHello, the report honestly records opening-handshake failures rather
-than re-running the suite over cleartext and calling it WSS conformance.
+image's frozen TLS client does not currently advertise ALPN; Ignite accepts
+that omission only because this Native TLS testee offers HTTP/1.1. H2-only
+profiles remain strict, and the suite is never replayed over cleartext and
+relabeled as WSS conformance.

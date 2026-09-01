@@ -17,6 +17,16 @@ import std.net.{
 public class SocketServerEngineShellInternalTestSuite {
     @TestCase
     public func testTlsServerFallsBackMissingAlpnOnlyWhenHttp11IsConfigured(): Unit {
+        let mixedPolicy = buildSocketServerEngineShellTlsNegotiationPolicy(
+            ["h2", "http/1.1"]
+        )
+        @Assert(mixedPolicy.alpnPreference, ["h2", "http/1.1"])
+        @Assert(mixedPolicy.allowMissingAlpnHttp11Fallback, true)
+
+        let h2OnlyPolicy = buildSocketServerEngineShellTlsNegotiationPolicy(["h2"])
+        @Assert(h2OnlyPolicy.alpnPreference, ["h2"])
+        @Assert(h2OnlyPolicy.allowMissingAlpnHttp11Fallback, false)
+
         @Assert(
             selectSocketServerEngineShellTlsApplicationProtocol(
                 "",

@@ -11,6 +11,7 @@ import jinguissl.live.{
     ContractTls13IncrementalHandshakeStatus,
     ContractTls13IncrementalServerFinishRequest,
     ContractTls13IncrementalServerStartRequest,
+    ContractTlsHttpNegotiationPolicy,
     ContractTlsRecordContentType,
     ContractTlsVersion,
     contractRandomBytes,
@@ -38,6 +39,22 @@ let SOCKET_SERVER_ENGINE_SHELL_TRAILER_TOTAL_LIMIT: Int64 = 16 * 1024
 let SOCKET_SERVER_ENGINE_SHELL_TRAILER_FIELD_LIMIT: Int64 = 100
 
 let SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT_ENV = "IGNITE_SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT"
+
+func buildSocketServerEngineShellTlsNegotiationPolicy(
+    configuredAlpnProtocols: Array<String>
+): ContractTlsHttpNegotiationPolicy {
+    var allowMissingAlpnHttp11Fallback = false
+    for (configured in configuredAlpnProtocols) {
+        if (configured.trimAscii().toAsciiLower() == "http/1.1") {
+            allowMissingAlpnHttp11Fallback = true
+            break
+        }
+    }
+    ContractTlsHttpNegotiationPolicy(
+        alpnPreference: configuredAlpnProtocols,
+        allowMissingAlpnHttp11Fallback: allowMissingAlpnHttp11Fallback
+    )
+}
 
 func selectSocketServerEngineShellTlsApplicationProtocol(
     negotiatedAlpn: String,
@@ -519,6 +536,9 @@ func serveSocketServerEngineShellStableTlsH2SocketTurns(
             ),
             buildServerContractHttpServerAttachPlan(preparedTlsMaterial),
             socketServerEngineShellExperimentalServerKeyExchangePrivate(),
+            policy: buildSocketServerEngineShellTlsNegotiationPolicy(
+                preparedTlsMaterial.normalizedAlpnProtocols
+            ),
             incomingBytes: contractTlsEncodePlaintextRecord(
                 ContractTlsVersion.Tls12,
                 ContractTlsRecordContentType.Handshake,
