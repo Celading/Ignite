@@ -12,6 +12,9 @@ KEY="${IGNITE_WSS_KEY:-${ROOT}/testdata/tls/server-key-a.pem}"
 RECEIPT_DIR="${IGNITE_WSS_RECEIPT_DIR:-/tmp/ignite-native-wss-conformance-receipt}"
 IMAGE="${IGNITE_AUTOBAHN_IMAGE:-crossbario/autobahn-testsuite:25.10.1}"
 AUTOBAHN_CASES_JSON="${IGNITE_AUTOBAHN_CASES_JSON:-[\"1.*\", \"2.*\", \"3.*\", \"4.*\", \"5.*\", \"6.*\", \"7.*\"]}"
+AUTOBAHN_TLS_HOSTNAME="localhost"
+AUTOBAHN_TEST_CERT_SHA256="fc4f2f98cb9776064952dbca2a28deb08d389ff29d95996c7388354fd0914dff"
+AUTOBAHN_ENTRYPOINT="${SAMPLE_DIR}/autobahn-sni-entrypoint.sh"
 SERVER_LOG="${RECEIPT_DIR}/server.log"
 
 SERVER_PID=""
@@ -104,21 +107,29 @@ run_autobahn() {
   "options": {"failByDrop": false},
   "outdir": "/reports",
   "servers": [
-    {"agent": "Ignite-ig0900-native-wss", "url": "wss://host.docker.internal:${PORT}/autobahn"}
+    {
+      "agent": "Ignite-ig0900-native-wss",
+      "url": "wss://host.docker.internal:${PORT}/autobahn",
+      "hostname": "${AUTOBAHN_TLS_HOSTNAME}"
+    }
   ],
   "cases": ${AUTOBAHN_CASES_JSON},
   "exclude-cases": [],
   "exclude-agent-cases": {}
 }
 JSON
-  stage autobahn-start "image=${IMAGE} cases=${AUTOBAHN_CASES_JSON} cpu=1 memory=512m"
+  stage autobahn-start "image=${IMAGE} cases=${AUTOBAHN_CASES_JSON} sni=${AUTOBAHN_TLS_HOSTNAME} fixture-trust=ephemeral transport=direct-wss cpu=1 memory=512m pids=256"
   if [[ "$(uname -s)" == "Linux" ]]; then
     docker run --rm \
       --platform linux/amd64 \
       --cpus 1 --memory 512m --pids-limit 256 \
       --add-host=host.docker.internal:host-gateway \
+      --env "IGNITE_AUTOBAHN_EXPECTED_CERT_SHA256=${AUTOBAHN_TEST_CERT_SHA256}" \
+      --entrypoint /harness/autobahn-sni-entrypoint.sh \
       -v "${config}:/config/fuzzingclient.json:ro" \
       -v "${reports}:/reports" \
+      -v "${CERT}:/ignite-fixture/server-cert-a.pem:ro" \
+      -v "${AUTOBAHN_ENTRYPOINT}:/harness/autobahn-sni-entrypoint.sh:ro" \
       "${IMAGE}" \
       wstest -m fuzzingclient -s /config/fuzzingclient.json \
       2>&1 | tee "${RECEIPT_DIR}/autobahn.log"
@@ -126,8 +137,12 @@ JSON
     docker run --rm \
       --platform linux/amd64 \
       --cpus 1 --memory 512m --pids-limit 256 \
+      --env "IGNITE_AUTOBAHN_EXPECTED_CERT_SHA256=${AUTOBAHN_TEST_CERT_SHA256}" \
+      --entrypoint /harness/autobahn-sni-entrypoint.sh \
       -v "${config}:/config/fuzzingclient.json:ro" \
       -v "${reports}:/reports" \
+      -v "${CERT}:/ignite-fixture/server-cert-a.pem:ro" \
+      -v "${AUTOBAHN_ENTRYPOINT}:/harness/autobahn-sni-entrypoint.sh:ro" \
       "${IMAGE}" \
       wstest -m fuzzingclient -s /config/fuzzingclient.json \
       2>&1 | tee "${RECEIPT_DIR}/autobahn.log"

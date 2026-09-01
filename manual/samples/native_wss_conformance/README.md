@@ -10,8 +10,11 @@ long-lived text/binary echo testee. It separates four evidence levels:
 3. `./run.sh browser` also serves `browser.html` and prints the local
    certificate-trust URL plus the browser test URL;
 4. `./run.sh autobahn` runs both smoke variants, then uses the pinned official
-   Autobahn Docker image with one
-   CPU, 512 MiB memory and cases `1.*` through `7.*` only.
+   Autobahn Docker image with one CPU, 512 MiB memory, 256 PIDs and cases
+   `1.*` through `7.*` only. The generated client config sets the image's
+   native `hostname: localhost` option so Twisted sends SNI. A checksum-bound
+   copy of the repository's public test certificate is trusted only inside
+   that ephemeral container.
 
 The default is `smoke`. Every mode prints UTC stages, writes receipts under
 `/tmp/ignite-native-wss-conformance-receipt`, and cleans up its child
@@ -39,7 +42,9 @@ used in production.
 The runner exits non-zero when any selected case is `FAILED`, `NON-STRICT` or
 `UNIMPLEMENTED`. `IGNITE_AUTOBAHN_CASES_JSON` may narrow a diagnostic replay,
 but the default bounded receipt remains `1.*` through `7.*`. The official
-image's frozen TLS client does not currently advertise ALPN; Ignite accepts
-that omission only because this Native TLS testee offers HTTP/1.1. H2-only
-profiles remain strict, and the suite is never replayed over cleartext and
-relabeled as WSS conformance.
+image's frozen TLS client still does not advertise ALPN; Ignite accepts that
+omission only because this Native TLS testee offers HTTP/1.1. The client does
+send `localhost` SNI through the suite's built-in hostname option, while its
+fixture trust is checksum-gated and discarded with the container. H2-only
+profiles remain strict. The suite connects directly to Ignite over WSS: no
+TLS terminator, proxy or cleartext relabeling is used.
