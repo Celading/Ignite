@@ -1,5 +1,9 @@
 package ignite
 
+import ignite.native_tls.{
+    NativeTlsApplicationProtocol,
+    NativeTlsProtocolSelectionException
+}
 import std.collection.ArrayList
 import std.net.{
     IPSocketAddress,
@@ -11,6 +15,45 @@ import std.net.{
 
 @Test
 public class SocketServerEngineShellInternalTestSuite {
+    @TestCase
+    public func testTlsServerFallsBackMissingAlpnOnlyWhenHttp11IsConfigured(): Unit {
+        @Assert(
+            selectSocketServerEngineShellTlsApplicationProtocol(
+                "",
+                ["h2", " HTTP/1.1 "]
+            ),
+            NativeTlsApplicationProtocol.Http11
+        )
+        @Assert(
+            selectSocketServerEngineShellTlsApplicationProtocol(
+                " H2 ",
+                ["http/1.1", "h2"]
+            ),
+            NativeTlsApplicationProtocol.H2
+        )
+
+        var rejected = false
+        try {
+            let _ = selectSocketServerEngineShellTlsApplicationProtocol("", ["h2"])
+        } catch (e: NativeTlsProtocolSelectionException) {
+            rejected = true
+            @Assert(e.negotiatedAlpn, "")
+        }
+        @Assert(rejected, true)
+
+        rejected = false
+        try {
+            let _ = selectSocketServerEngineShellTlsApplicationProtocol(
+                "acme/1",
+                ["http/1.1"]
+            )
+        } catch (e: NativeTlsProtocolSelectionException) {
+            rejected = true
+            @Assert(e.negotiatedAlpn, "acme/1")
+        }
+        @Assert(rejected, true)
+    }
+
     @TestCase
     public func testNativeQueryValuesMatchStdxPercentDecodingContract(): Unit {
         @Assert(

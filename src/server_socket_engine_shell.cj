@@ -1,6 +1,10 @@
 package ignite
 
-import ignite.native_tls.{NativeTlsApplicationProtocol, selectNativeTlsApplicationProtocol}
+import ignite.native_tls.{
+    NativeTlsApplicationProtocol,
+    NativeTlsProtocolSelectionException,
+    selectNativeTlsApplicationProtocol
+}
 import ignite.transport.{NativeByteTransport, TcpSocketByteTransport}
 import jinguissl.live.{
     ContractHttpServerAcceptedTransportSession,
@@ -34,6 +38,25 @@ let SOCKET_SERVER_ENGINE_SHELL_TRAILER_TOTAL_LIMIT: Int64 = 16 * 1024
 let SOCKET_SERVER_ENGINE_SHELL_TRAILER_FIELD_LIMIT: Int64 = 100
 
 let SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT_ENV = "IGNITE_SOCKET_SERVER_ENGINE_SHELL_ACCEPT_LIMIT"
+
+func selectSocketServerEngineShellTlsApplicationProtocol(
+    negotiatedAlpn: String,
+    configuredAlpnProtocols: Array<String>
+): NativeTlsApplicationProtocol {
+    let normalized = negotiatedAlpn.trimAscii().toAsciiLower()
+    if (normalized.size > 0) {
+        return selectNativeTlsApplicationProtocol(normalized)
+    }
+    for (configured in configuredAlpnProtocols) {
+        if (configured.trimAscii().toAsciiLower() == "http/1.1") {
+            return NativeTlsApplicationProtocol.Http11
+        }
+    }
+    throw NativeTlsProtocolSelectionException(
+        normalized,
+        "native TLS missing ALPN may fall back only when http/1.1 is configured"
+    )
+}
 
 enum SocketServerEngineShellRequestRejectionKind <: Equatable<SocketServerEngineShellRequestRejectionKind> & ToString {
     | BadRequest
@@ -487,13 +510,14 @@ func serveSocketServerEngineShellStableTlsH2SocketTurns(
             accepted,
             readChunkSize: 4096
         )
+    let preparedTlsMaterial = option.loadPreparedTlsMaterial()
     let startOutcome = contractTryTls13StartIncrementalHttpServerHandshake(
         ContractTls13IncrementalServerStartRequest(
             buildServerAcceptedTransportDescriptorFromSocket(
                 accepted,
                 "socket-server-engine-shell-native-tls-live-ingress"
             ),
-            buildServerContractHttpServerAttachPlan(option.loadPreparedTlsMaterial()),
+            buildServerContractHttpServerAttachPlan(preparedTlsMaterial),
             socketServerEngineShellExperimentalServerKeyExchangePrivate(),
             incomingBytes: contractTlsEncodePlaintextRecord(
                 ContractTlsVersion.Tls12,
@@ -541,8 +565,9 @@ func serveSocketServerEngineShellStableTlsH2SocketTurns(
     if (let Some(hook) <- tlsAcceptedSessionReadyHook) {
         hook(session)
     }
-    let applicationProtocol = selectNativeTlsApplicationProtocol(
-        session.result.negotiatedAlpn
+    let applicationProtocol = selectSocketServerEngineShellTlsApplicationProtocol(
+        session.result.negotiatedAlpn,
+        preparedTlsMaterial.normalizedAlpnProtocols
     )
     if (applicationProtocol == NativeTlsApplicationProtocol.Http11) {
         serveSocketServerEngineShellStableTlsH1SocketTurn(

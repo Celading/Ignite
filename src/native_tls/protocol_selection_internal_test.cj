@@ -24,5 +24,14 @@ public class NativeTlsProtocolSelectionInternalTestSuite {
             @Assert(e.negotiatedAlpn, "")
         }
         @Assert(rejected, true)
+
+        rejected = false
+        try {
+            let _ = selectNativeTlsApplicationProtocol("acme/1")
+        } catch (e: NativeTlsProtocolSelectionException) {
+            rejected = true
+            @Assert(e.negotiatedAlpn, "acme/1")
+        }
+        @Assert(rejected, true)
     }
 }
