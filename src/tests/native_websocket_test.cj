@@ -342,6 +342,100 @@ public class NativeWebSocketTestSuite {
     }
 
     @TestCase
+    public func testNativeH1WebSocketRejectsInvalidUtf8AtInvalidatingFragment(): Unit {
+        let port = chooseNativeWebSocketPort(2057)
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.ws("/native-ws-invalid-fragment", { conn => let _ = conn.readMessage() })
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        let socket = connectNativeWebSocketWithRetry(port)
+        try {
+            writeNativeWebSocketUpgradeRequest(
+                socket,
+                port,
+                "/native-ws-invalid-fragment"
+            )
+            let _ = readNativeWebSocketResponseHead(socket)
+            socket.write(maskedNativeWebSocketFrame(
+                1,
+                [UInt8(0xC3), UInt8(0x28)],
+                fin: false
+            ))
+            let close = readNativeWebSocketServerFrame(socket)
+            @Assert(close.opcode, Int64(8))
+            @Assert(nativeWebSocketTestCloseCode(close.payload), UInt16(1007))
+        } finally {
+            closeNativeWebSocketTest(socket, app, serverFuture)
+        }
+    }
+
+    @TestCase
+    public func testNativeH1WebSocketRejectsInvalidUtf8InsideChoppedFrame(): Unit {
+        let port = chooseNativeWebSocketPort(2058)
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.ws("/native-ws-invalid-chop", { conn => let _ = conn.readMessage() })
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        let socket = connectNativeWebSocketWithRetry(port)
+        try {
+            writeNativeWebSocketUpgradeRequest(socket, port, "/native-ws-invalid-chop")
+            let _ = readNativeWebSocketResponseHead(socket)
+            let frame = maskedNativeWebSocketFrame(
+                1,
+                [UInt8(0xF4), UInt8(0x90), UInt8(0x80), UInt8(0x80)],
+                fin: false
+            )
+            socket.write(frame[0..8])
+            let close = readNativeWebSocketServerFrame(socket)
+            @Assert(close.opcode, Int64(8))
+            @Assert(nativeWebSocketTestCloseCode(close.payload), UInt16(1007))
+        } finally {
+            closeNativeWebSocketTest(socket, app, serverFuture)
+        }
+    }
+
+    @TestCase
+    public func testNativeH1WebSocketAcceptsUtf8CodePointSplitAcrossFragments(): Unit {
+        let port = chooseNativeWebSocketPort(2059)
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.ws("/native-ws-split-utf8", { conn =>
+            let message = conn.readMessage()
+            conn.writeText(message.text())
+            conn.close()
+        })
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        let socket = connectNativeWebSocketWithRetry(port)
+        try {
+            writeNativeWebSocketUpgradeRequest(socket, port, "/native-ws-split-utf8")
+            let _ = readNativeWebSocketResponseHead(socket)
+            socket.write(maskedNativeWebSocketFrame(
+                1,
+                [UInt8(0xE4)],
+                fin: false
+            ))
+            socket.write(maskedNativeWebSocketFrame(9, "mid".toArray()))
+            let pong = readNativeWebSocketServerFrame(socket)
+            @Assert(pong.opcode, Int64(10))
+            socket.write(maskedNativeWebSocketFrame(
+                0,
+                [UInt8(0xBB), UInt8(0x93)]
+            ))
+            let text = readNativeWebSocketServerFrame(socket)
+            @Assert(text.opcode, Int64(1))
+            @Assert(String.fromUtf8(text.payload), "仓")
+        } finally {
+            closeNativeWebSocketTest(socket, app, serverFuture)
+        }
+    }
+
+    @TestCase
+    public func testNativeH1WebSocketRejectsIncompleteUtf8AtFinalFragment(): Unit {
+        assertNativeWebSocketProtocolClose(
+            2061,
+            maskedNativeWebSocketFrame(1, [UInt8(0xE4), UInt8(0xBB)]),
+            1007
+        )
+    }
+
+    @TestCase
     public func testNativeH1WebSocketRejectsInvalidCloseReasonUtf8With1007(): Unit {
         assertNativeWebSocketProtocolClose(
             2063,

@@ -16,6 +16,65 @@ class NativeWebSocketProtocolException <: Exception {
     }
 }
 
+class NativeWebSocketUtf8Validator {
+    var remainingContinuationBytes: Int64 = 0
+    var nextByteMin: Int64 = 0x80
+    var nextByteMax: Int64 = 0xBF
+
+    func validateByte(raw: UInt8): Unit {
+        let value = Int64(raw)
+        if (remainingContinuationBytes == 0) {
+            if (value <= 0x7F) {
+                return
+            }
+            if (value >= 0xC2 && value <= 0xDF) {
+                beginSequence(1, 0x80, 0xBF)
+            } else if (value == 0xE0) {
+                beginSequence(2, 0xA0, 0xBF)
+            } else if ((value >= 0xE1 && value <= 0xEC) ||
+                (value >= 0xEE && value <= 0xEF)) {
+                beginSequence(2, 0x80, 0xBF)
+            } else if (value == 0xED) {
+                beginSequence(2, 0x80, 0x9F)
+            } else if (value == 0xF0) {
+                beginSequence(3, 0x90, 0xBF)
+            } else if (value >= 0xF1 && value <= 0xF3) {
+                beginSequence(3, 0x80, 0xBF)
+            } else if (value == 0xF4) {
+                beginSequence(3, 0x80, 0x8F)
+            } else {
+                rejectInvalidUtf8()
+            }
+        } else {
+            if (value < nextByteMin || value > nextByteMax) {
+                rejectInvalidUtf8()
+            }
+            remainingContinuationBytes -= 1
+            nextByteMin = 0x80
+            nextByteMax = 0xBF
+        }
+    }
+
+    func finish(): Unit {
+        if (remainingContinuationBytes != 0) {
+            rejectInvalidUtf8()
+        }
+    }
+
+    func beginSequence(remaining: Int64, minimum: Int64, maximum: Int64): Unit {
+        remainingContinuationBytes = remaining
+        nextByteMin = minimum
+        nextByteMax = maximum
+    }
+
+    func rejectInvalidUtf8(): Nothing {
+        throw NativeWebSocketProtocolException(
+            "native WebSocket text message is not valid UTF-8",
+            closeStatus: 1007
+        )
+    }
+}
+
 class NativeWebSocketConnection {
     let transport: NativeByteTransport
     let selectedSubProtocol: String
@@ -39,13 +98,21 @@ class NativeWebSocketConnection {
 
     func readMessage(): WsMessage {
         let data = ArrayList<UInt8>()
+        let textValidator = NativeWebSocketUtf8Validator()
         var messageType = WsMessageType.Text
         var started = false
         try {
             while (true) {
+                let continuationIsText = match (messageType) {
+                    case Text => true
+                    case _ => false
+                }
                 let frame = readNativeWebSocketFrame(
                     transport,
-                    maxIncomingMessageBytes
+                    maxIncomingMessageBytes,
+                    textValidator,
+                    started,
+                    continuationIsText
                 )
                 match (frame.opcode) {
                     case 0 =>
@@ -270,7 +337,10 @@ func selectNativeWebSocketSubProtocol(
 
 func readNativeWebSocketFrame(
     transport: NativeByteTransport,
-    maxIncomingMessageBytes: Int64
+    maxIncomingMessageBytes: Int64,
+    textValidator: NativeWebSocketUtf8Validator,
+    dataMessageStarted: Bool,
+    continuationIsText: Bool
 ): NativeWebSocketFrame {
     let head = readNativeWebSocketExact(transport, 2)
     let firstByte = Int64(head[0])
@@ -326,13 +396,54 @@ func readNativeWebSocketFrame(
         )
     }
     let mask = readNativeWebSocketExact(transport, 4)
-    let payload = readNativeWebSocketExact(transport, payloadLength)
-    var i: Int64 = 0
-    while (i < payload.size) {
-        payload[i] = payload[i] ^ mask[i % 4]
-        i += 1
-    }
+    let validateTextPayload =
+        (!dataMessageStarted && opcode == 1) ||
+        (dataMessageStarted && continuationIsText && opcode == 0)
+    let payload = readNativeWebSocketMaskedPayload(
+        transport,
+        payloadLength,
+        mask,
+        textValidator,
+        validateTextPayload,
+        fin
+    )
     NativeWebSocketFrame(fin, opcode, payload)
+}
+
+func readNativeWebSocketMaskedPayload(
+    transport: NativeByteTransport,
+    size: Int64,
+    mask: Array<UInt8>,
+    textValidator: NativeWebSocketUtf8Validator,
+    validateTextPayload: Bool,
+    isFinal: Bool
+): Array<UInt8> {
+    let out = Array<UInt8>(size, repeat: 0)
+    var offset: Int64 = 0
+    while (offset < size) {
+        let buf = Array<UInt8>(size - offset, repeat: 0)
+        let n = transport.read(buf)
+        if (n <= 0) {
+            throw Exception("native WebSocket peer closed during frame payload read")
+        }
+        var i: Int64 = 0
+        while (i < n) {
+            let value = buf[i] ^ mask[(offset + i) % 4]
+            out[offset + i] = value
+            if (validateTextPayload) {
+                textValidator.validateByte(value)
+            }
+            i += 1
+        }
+        offset += n
+        if (validateTextPayload && isFinal && offset == size) {
+            textValidator.finish()
+        }
+    }
+    if (validateTextPayload && size == 0) {
+        if (isFinal) { textValidator.finish() }
+    }
+    out
 }
 
 func validateNativeWebSocketClosePayload(payload: Array<UInt8>): Unit {
