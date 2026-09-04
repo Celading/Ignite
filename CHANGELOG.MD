@@ -5,6 +5,8 @@
 
 ### v0.8.17 `Ignite Preview`
 
+- `=边界` IG0900 当前已验证平台范围冻结为 macOS arm64；Linux、Windows、OpenHarmony 等已声明 target 继续作为实验入口保留，但在取得匹配的原生 build/test 与包消费证据前不构成当前支持承诺
+- `=验证` Linux x86_64 精确 Cangjie 1.1.3 回放止于低内存宿主容量门，未产生编译诊断；该回执既不算平台通过，也不算 Ignite 失败，后续只在新平台工作包中重开
 - `+验证` 原生平台与源码包消费者回执不再写死 macOS `/private/tmp`、Darwin arm64 stdx 或 Homebrew OpenSSL；任一已声明 target 必须与 `cjc -v` 完全一致，消费者复用该 target 配置，显式环境修复会单独记入回执
 - `=文档` 平台验收按静态库交付重新裁决：桌面/服务器目标要求原生 build/test 与包投影消费回执；签名、安装、启动和设备回执只属于确实适用的下游应用集成，`not-applicable` 不计为通过
 - `=文档` 三语平台矩阵改为按本机验证、发布基线、target 已声明/待回执和未声明分级；移除无当前证据的统一绿色状态与 OpenHarmony x86_64 认证说法，并明确 target 不等于 build/test/package/install/device 通过

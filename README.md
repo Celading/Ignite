@@ -244,24 +244,25 @@ ignite/
 ## 支持平台
 
 这里的状态描述当前仓库实际持有的证据，不把 `cjpm.toml` 中存在 target
-等同于构建、测试、打包、安装或设备认证。
+等同于构建、测试、打包、安装或设备认证。IG0900 当前已验证支持范围
+仅包含 macOS arm64；其余 target 可以继续用于实验，但不属于本阶段支持承诺。
 
 | 系统 / 平台 | 架构 / target | 当前证据 | 边界 |
 |:---|:---|:---:|:---|
 | macOS | aarch64 / `aarch64-apple-darwin` | 本机已验证 | 当前开发主机可 build/test；不代表安装包认证 |
-| macOS | x86_64 / `x86_64-apple-darwin` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
-| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建 | IG0900 当前源码仍需 Linux 原生 build/test 与包投影消费回执 |
-| Linux | aarch64 / `aarch64-unknown-linux-gnu` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产 |
-| EulerOS | Taishan / x86_64 | 发行版回执待补 | 复用 GNU/Linux target，不等于已做发行版认证 |
-| Windows | x86_64 / `x86_64-w64-mingw32` | target 已声明，待回执 | 当前主机缺对应 stdx/runtime 资产；仍需原生 build/test 与包消费回执 |
-| OpenHarmony | aarch64 / `aarch64-linux-ohos` | target 已声明，待回执 | 仍需 OHOS SDK/sysroot、原生 build/test；设备回执属于下游应用集成 |
-| OpenHarmony | x86_64 | 当前未声明 target | 无当前通过声明 |
-| HarmonyOS | arm64 应用集成 | 打包/设备回执待补 | Ignite 是库；不宣称已生成、签名、安装或启动 HAP/HSP/HAR |
-| LoongArch | LoongArch64 | 规划中 | 当前无 target 与构建回执 |
+| macOS | x86_64 / `x86_64-apple-darwin` | IG0900 未列入已验证范围 | target 保留为实验；当前主机缺对应 stdx/runtime 资产 |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建；IG0900 未验证 | 精确 1.1.3 回放止于宿主容量，target 保留为实验，不构成当前支持承诺 |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | IG0900 未列入已验证范围 | target 保留为实验；当前主机缺对应 stdx/runtime 资产 |
+| EulerOS | Taishan / x86_64 | IG0900 未列入已验证范围 | GNU/Linux target 复用不等于发行版认证 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | IG0900 未列入已验证范围 | target 保留为实验；缺原生 build/test 与包消费证据 |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | IG0900 未列入已验证范围 | target 保留为实验；缺 OHOS SDK/sysroot、原生证据和下游应用所有者 |
+| OpenHarmony | x86_64 | 当前不支持 | 未声明 target，也无当前通过声明 |
+| HarmonyOS | arm64 应用集成 | IG0900 未列入已验证范围 | Ignite 是库；没有 HAP/HSP/HAR 下游应用、签名、安装或启动证据 |
+| LoongArch | LoongArch64 | 当前不支持 / 规划中 | 当前无 target 与构建回执 |
 
-“待回执”不等于“不可能支持”，只表示当前仓库还不能把它写成已验证。
-Ignite 当前是静态库：跨平台验收至少应保留原生 build、test、包投影/
-下游消费与运行环境信息；签名、安装、启动和设备回执只在下游应用集成
+这里的“未列入已验证范围”不是永久否定：未来只要补齐原生 build/test、
+包投影/下游消费和运行环境证据，就可以作为新的平台工作重新评估。
+Ignite 当前是静态库；签名、安装、启动和设备回执只在下游应用集成
 确实适用时要求，`not-applicable` 不能写成已通过。
 
 ## Ignite生态

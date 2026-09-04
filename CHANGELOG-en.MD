@@ -5,6 +5,8 @@
 
 ### v0.8.17 `Ignite Preview`
 
+- `=Boundary` Freeze the current IG0900 verified-platform scope to macOS arm64; declared Linux, Windows, and OpenHarmony targets remain available for experiments but are not a current support promise without matching native build/test and package-consumer evidence
+- `=Validation` The exact Cangjie 1.1.3 Linux x86_64 replay stopped at the low-memory host-capacity gate without compiler diagnostics; this is neither platform acceptance nor an Ignite failure and can reopen only as a future named platform packet
 - `+Validation` Remove hard-coded macOS `/private/tmp`, Darwin arm64 stdx, and Homebrew OpenSSL assumptions from native-platform and source-bundle consumer receipts; every declared target must exactly match `cjc -v`, the consumer reuses that target configuration, and explicit environment repair is recorded separately
 - `=Docs` Reframe platform acceptance for the static-library deliverable: desktop/server targets require native build/test and package-projection consumer receipts; signing, install, launch, and device proof belong only to applicable downstream app integration, and `not-applicable` is not a pass
 - `=Docs` Grade the trilingual platform matrix as current-host verified, release-baseline built, target-declared/receipt-pending, or undeclared; remove unsupported all-green and OpenHarmony x86_64 certification wording, and state that a target is not build/test/package/install/device acceptance

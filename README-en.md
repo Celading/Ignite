@@ -871,27 +871,28 @@ ignite/
 
 The status below describes evidence currently held by this repository. A target
 entry in `cjpm.toml` is not by itself build, test, package, install, or device
-certification.
+certification. The current IG0900 verified-support scope contains macOS arm64
+only; other targets remain available for experimentation without becoming a
+current support promise.
 
 | OS / Platform | Architecture / target | Current evidence | Boundary |
 |:---|:---|:---:|:---|
 | macOS | aarch64 / `aarch64-apple-darwin` | Verified on the current host | Current development host builds/tests; no installer certification claim |
-| macOS | x86_64 / `x86_64-apple-darwin` | Target declared; receipt pending | Matching stdx/runtime assets are absent on the current host |
-| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 release baseline built | Current IG0900 source still needs native Linux build/test and package-projection consumer receipts |
-| Linux | aarch64 / `aarch64-unknown-linux-gnu` | Target declared; receipt pending | Matching stdx/runtime assets are absent on the current host |
-| EulerOS | Taishan / x86_64 | Distribution receipt pending | Reuses GNU/Linux targets; this is not distribution certification |
-| Windows | x86_64 / `x86_64-w64-mingw32` | Target declared; receipt pending | Matching assets are absent; native build/test and package-consumer receipts remain open |
-| OpenHarmony | aarch64 / `aarch64-linux-ohos` | Target declared; receipt pending | Requires OHOS SDK/sysroot and native build/test; device proof belongs to downstream app integration |
-| OpenHarmony | x86_64 | No current target declaration | No certification claim |
-| HarmonyOS | arm64 application integration | Package/device receipt pending | Ignite is a library; no HAP/HSP/HAR generation, signing, install, or launch claim |
-| LoongArch | LoongArch64 | Planned | No current target or build receipt |
+| macOS | x86_64 / `x86_64-apple-darwin` | Outside the IG0900 verified scope | Target retained for experiments; matching stdx/runtime assets are absent on the current host |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 release baseline built; IG0900 unverified | The exact 1.1.3 replay stopped on host capacity; the target remains experimental, not a current support promise |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | Outside the IG0900 verified scope | Target retained for experiments; matching stdx/runtime assets are absent on the current host |
+| EulerOS | Taishan / x86_64 | Outside the IG0900 verified scope | GNU/Linux target reuse is not distribution certification |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Outside the IG0900 verified scope | Target retained for experiments; native build/test and package-consumer evidence is absent |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | Outside the IG0900 verified scope | Target retained for experiments; OHOS SDK/sysroot, native evidence, and a downstream app owner are absent |
+| OpenHarmony | x86_64 | Currently unsupported | No target declaration and no current acceptance claim |
+| HarmonyOS | arm64 application integration | Outside the IG0900 verified scope | Ignite is a library; no downstream HAP/HSP/HAR app, signing, install, or launch evidence exists |
+| LoongArch | LoongArch64 | Currently unsupported / planned | No current target or build receipt |
 
-“Receipt pending” does not mean the platform cannot be supported; it means the
-repository cannot currently describe it as verified. Ignite is currently a
-static library, so platform evidence must cover native build/test, package
-projection and downstream consumption, plus the environment. Signing,
-installation, launch and device receipts are required only for an applicable
-downstream app; `not-applicable` is not a pass.
+“Outside the verified scope” is not a permanent rejection. A future platform
+packet can be reconsidered after it supplies native build/test, package
+projection, downstream-consumer, and environment evidence. Signing,
+installation, launch, and device receipts apply only to a real downstream app;
+`not-applicable` is not a pass.
 
 ## Showcase (叶燧星火)
 
