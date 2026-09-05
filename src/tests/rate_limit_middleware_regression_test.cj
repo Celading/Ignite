@@ -3,11 +3,13 @@ package ignite.tests
 import ignite.*
 import ignite.middleware.*
 import std.time.MonoTime
+import std.sync.AtomicInt64
 
 @Test
 public class RateLimitMiddlewareRegressionTestSuite {
     @TestCase
     public func testRateLimitMiddlewareSetsRetryAfterHeaders(): Unit {
+        let clock = RateLimitControlledTimeStore()
         let app = App(config: Config())
         app.use(
             rateLimitMiddleware(
@@ -16,7 +18,8 @@ public class RateLimitMiddlewareRegressionTestSuite {
                     windowMs: 200,
                     cleanupEvery: 1,
                     keyGenerator: { ctx => ctx.header("x-key") ?? ctx.ip }
-                )
+                ),
+                store: Some(clock)
             )
         )
         app.get("/limited", { ctx =>
@@ -47,6 +50,7 @@ public class RateLimitMiddlewareRegressionTestSuite {
 
     @TestCase
     public func testRateLimitMiddlewareAllowsFreshWindowAfterExpiry(): Unit {
+        let clock = RateLimitControlledTimeStore()
         let app = App(config: Config())
         app.use(
             rateLimitMiddleware(
@@ -55,7 +59,8 @@ public class RateLimitMiddlewareRegressionTestSuite {
                     windowMs: 50,
                     cleanupEvery: 1,
                     keyGenerator: { ctx => ctx.header("x-key") ?? ctx.ip }
-                )
+                ),
+                store: Some(clock)
             )
         )
         app.get("/limited", { ctx =>
@@ -76,7 +81,7 @@ public class RateLimitMiddlewareRegressionTestSuite {
         )
         @Assert(blocked.status, UInt16(429))
 
-        waitRateLimitMs(70)
+        clock.advance(51)
 
         let third = app.handleForTest(
             "GET",
@@ -89,7 +94,22 @@ public class RateLimitMiddlewareRegressionTestSuite {
     }
 }
 
-func waitRateLimitMs(ms: Int64): Unit {
-    let start = MonoTime.now()
-    while ((MonoTime.now() - start).toMilliseconds() < ms) {}
+// The store contract owns the supplied clock. A future epoch also catches
+// accidental reads of wall time inside MemoryRateLimitStore initialization.
+class RateLimitControlledTimeStore <: RateLimitStore {
+    let inner = MemoryRateLimitStore()
+    let epoch = MonoTime.now() + Duration.second * 3600
+    let elapsed = AtomicInt64(0)
+
+    func advance(milliseconds: Int64): Unit { elapsed.store(milliseconds) }
+    func current(): MonoTime { epoch + Duration.millisecond * elapsed.load() }
+
+    public override func consumeWindowPermit(key: String, now: MonoTime,
+                                             max: Int64, windowMs: Int64): RateLimitStoreResult {
+        inner.consumeWindowPermit(key, current(), max, windowMs)
+    }
+
+    public override func cleanupExpired(now: MonoTime, windowMs: Int64): Unit {
+        inner.cleanupExpired(current(), windowMs)
+    }
 }
