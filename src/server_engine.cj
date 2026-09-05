@@ -519,6 +519,7 @@ public class ServerJinguiHttpServerAttachPlanSnapshot {
 }
 
 public class ServerEngineListenOption {
+    public let concurrency: Int64
     public let addr: String
     public let port: UInt16
     public let readTimeout: Duration
@@ -547,6 +548,7 @@ public class ServerEngineListenOption {
         tlsCertFile: String,
         tlsKeyFile: String,
         enableTlsPrecheck: Bool,
+        concurrency!: Int64 = 256 * 1024,
         serverPreferredBackendHint!: String = "",
         allowExperimentalServerBackend!: Bool = false,
         preparedTlsMaterialLoader!: ?ServerPreparedTlsMaterialLoader = None,
@@ -556,6 +558,8 @@ public class ServerEngineListenOption {
         jinguiAcceptedTransportSessionHook!:
             ?ServerJinguiAcceptedTransportSessionHook = None
     ) {
+        if (concurrency <= 0) { throw Exception("server concurrency must be positive") }
+        this.concurrency = concurrency
         this.addr = addr
         this.port = port
         this.readTimeout = readTimeout

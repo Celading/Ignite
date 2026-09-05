@@ -79,12 +79,13 @@ func runNativeTlsCommitScenario(
         })
         app.use(compressMiddleware(config: CompressConfig(minBytes: 0, skipIfNoGain: false)))
         app.use(cacheMiddleware(
-            config: CacheConfig(methods: ["POST"]),
+            config: CacheConfig(methods: ["GET"]),
             store: Some(cacheStore)
         ))
         app.use(etagMiddleware())
-        app.use(idempotencyMiddleware(store: Some(idempotencyStore)))
-        app.post("/tls-committed-middleware", { ctx =>
+        // Use a cache-eligible method so this fixture still reaches the post-commit guard.
+        app.use(idempotencyMiddleware(config: IdempotencyConfig(methods: ["GET"]), store: Some(idempotencyStore)))
+        app.get("/tls-committed-middleware", { ctx =>
             observation.recordHandlerRun()
             if (includeBufferedResponse) {
                 let _ = ctx.sendString("buffered-shadow")
@@ -176,7 +177,7 @@ class NativeTlsResponseCommitProbeEngine <: ServerEngine {
                 headers.add("accept-encoding", "gzip")
                 headers.add("x-idempotency-key", "tls-committed-1")
                 let request = ServerJinguiAcceptedTransportLogicalRequest(
-                    "POST",
+                    "GET",
                     "/tls-committed-middleware",
                     versionString: "HTTP/1.1",
                     headers: Some(headers)
@@ -217,7 +218,11 @@ class NativeTlsResponseCommitProbeEngine <: ServerEngine {
     public override func shutdown(): Unit {}
 }
 
-class NativeTlsCommitResponseCacheStore <: ResponseCacheStore {
+class NativeTlsCommitResponseCacheStore <: ResponseCacheSnapshotStore {
+    public override func putResponse(key: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        putCallCount += 1
+    }
+
     var putCallCount: Int64 = 0
 
     public override func getFresh(
@@ -244,7 +249,22 @@ class NativeTlsCommitResponseCacheStore <: ResponseCacheStore {
     }
 }
 
-class NativeTlsCommitIdempotencyStore <: IdempotencyStore {
+class NativeTlsCommitIdempotencyStore <: AtomicIdempotencyStore {
+    let atomicInner = MemoryIdempotencyStore()
+
+    public override func tryBegin(key: String, fingerprint: String, now: MonoTime, lifetime: Duration): IdempotencyClaim {
+        atomicInner.tryBegin(key, fingerprint, now, lifetime)
+    }
+
+    public override func complete(key: String, reservation: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        putCallCount += 1
+        atomicInner.complete(key, reservation, response, now)
+    }
+
+    public override func abandon(key: String, reservation: String): Unit {
+        atomicInner.abandon(key, reservation)
+    }
+
     var putCallCount: Int64 = 0
 
     public override func getFresh(

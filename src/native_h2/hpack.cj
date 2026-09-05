@@ -200,6 +200,7 @@ class NativeH2HpackEncoderState {
     func dynamicEntryCount(): Int64 {
         dynamicTable.entries.size
     }
+
 }
 
 func nativeH2HpackBoundEncoderTableSize(value: Int64): Int64 {
@@ -293,6 +294,11 @@ class NativeH2HpackDecoderState {
 
     func dynamicEntryCount(): Int64 {
         dynamicTable.entries.size
+    }
+
+    // Refusal suppresses application work, never connection-wide HPACK state.
+    func discardRequestHead(payload: Array<UInt8>): Unit {
+        let _ = nativeH2HpackDecodeFields(payload, dynamicTable, maxHeaderListSize)
     }
 
     func decodeRequestHead(payload: Array<UInt8>): NativeH2DecodedRequestHead {

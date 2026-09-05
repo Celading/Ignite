@@ -137,11 +137,14 @@ public class SocketServerEngineShellRuntimeControl {
     var _acceptedConnections = HashMap<Int64, TcpSocket>()
     var _nextAcceptedConnectionId: Int64 = 1
     var _acceptedConnectionShutdownDeferred: Bool = false
+    var _maxConnections: Int64 = 256 * 1024
 
     public init() {}
 
-    public func attachListener(listener: TcpServerSocket): Unit {
+    public func attachListener(listener: TcpServerSocket, maxConnections!: Int64 = 256 * 1024): Unit {
+        if (maxConnections <= 0) { throw Exception("native connection limit must be positive") }
         synchronized(_mtx) {
+            _maxConnections = maxConnections
             _shutdownRequested = false
             _acceptedConnectionShutdownDeferred = false
             _listener = Some(listener)
@@ -203,10 +206,10 @@ public class SocketServerEngineShellRuntimeControl {
         _runtimeCounters.connectionClosed()
     }
 
-    func registerAcceptedConnection(socket: TcpSocket): ?Int64 {
+    public func registerAcceptedConnection(socket: TcpSocket): ?Int64 {
         var connectionId: ?Int64 = None
         synchronized(_mtx) {
-            if (!_shutdownRequested) {
+            if (!_shutdownRequested && _acceptedConnections.size < _maxConnections) {
                 let nextId = _nextAcceptedConnectionId
                 _nextAcceptedConnectionId += 1
                 _acceptedConnections.add(nextId, socket)
@@ -219,7 +222,7 @@ public class SocketServerEngineShellRuntimeControl {
         connectionId
     }
 
-    func settleAcceptedConnection(connectionId: Int64): Unit {
+    public func settleAcceptedConnection(connectionId: Int64): Unit {
         var removed = false
         synchronized(_mtx) {
             match (_acceptedConnections.remove(connectionId)) {
@@ -333,7 +336,7 @@ func runSocketServerEngineShellListen(
     }
     let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("${option.addr}:${option.port}"))
     listener.bind()
-    control.attachListener(listener)
+    control.attachListener(listener, maxConnections: option.concurrency)
     try {
         if (let Some(cb) <- onReady) {
             cb(ServerEngineReadySignal())
@@ -382,7 +385,7 @@ func runSocketServerEngineShellTlsListen(
 ): Unit {
     let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("${option.addr}:${option.port}"))
     listener.bind()
-    control.attachListener(listener)
+    control.attachListener(listener, maxConnections: option.concurrency)
     try {
         let _ = option.loadTlsIngressContext().loadPreparedTlsMaterial()
         if (let Some(cb) <- onReady) {

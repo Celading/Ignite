@@ -184,7 +184,7 @@ public class MiddlewareStoreContractTestSuite {
     }
 }
 
-class RecordingSessionStore <: SessionStoreBackend {
+class RecordingSessionStore <: AtomicSessionStore {
     let inner = SessionStore()
     var getCalls: Int64 = 0
     var touchCalls: Int64 = 0
@@ -210,6 +210,12 @@ class RecordingSessionStore <: SessionStoreBackend {
     public override func cleanupExpired(ttlMs: Int64, nowMs: Int64): Unit {
         inner.cleanupExpired(ttlMs, nowMs)
     }
+
+    public override func refreshIfFresh(sessionId: String, nowMs: Int64, ttlMs: Int64): Bool {
+        inner.refreshIfFresh(sessionId, nowMs, ttlMs)
+    }
+
+    public override func invalidate(sessionId: String): Unit { inner.invalidate(sessionId) }
 }
 
 class RecordingCsrfTokenStore <: CsrfTokenStore {
@@ -251,7 +257,12 @@ class RecordingRateLimitStore <: RateLimitStore {
     }
 }
 
-class RecordingResponseCacheStore <: ResponseCacheStore {
+class RecordingResponseCacheStore <: ResponseCacheSnapshotStore {
+    public override func putResponse(key: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        putCalls += 1
+        inner.putResponse(key, response, now)
+    }
+
     let inner = MemoryResponseCacheStore()
     var lookupCalls: Int64 = 0
     var putCalls: Int64 = 0
@@ -280,7 +291,21 @@ class RecordingResponseCacheStore <: ResponseCacheStore {
     }
 }
 
-class RecordingIdempotencyStore <: IdempotencyStore {
+class RecordingIdempotencyStore <: AtomicIdempotencyStore {
+    public override func tryBegin(key: String, fingerprint: String, now: MonoTime, lifetime: Duration): IdempotencyClaim {
+        lookupCalls += 1
+        inner.tryBegin(key, fingerprint, now, lifetime)
+    }
+
+    public override func complete(key: String, reservation: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        putCalls += 1
+        inner.complete(key, reservation, response, now)
+    }
+
+    public override func abandon(key: String, reservation: String): Unit {
+        inner.abandon(key, reservation)
+    }
+
     let inner = MemoryIdempotencyStore()
     var lookupCalls: Int64 = 0
     var putCalls: Int64 = 0

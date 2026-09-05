@@ -3,6 +3,15 @@
 ## Ignite `0800`
 > Native H1 default, native H2 preview, SeaJson streaming JSON, and hosted dependency closure
 
+### Unreleased — security and correctness repair
+
+- Pin the existing SeaJson/lisi revisions instead of following moving refs.
+
+- Require explicit session-bound CSRF tokens; atomically validate sessions; isolate response caches and preserve response metadata; reserve idempotent work atomically.
+- Preserve route-specific parameter names and strict trailing slashes; maintain HPACK dynamic state through refused HEADERS/CONTINUATION.
+- Enforce Config.concurrency at native listener connection admission and restore capacity after close.
+- Custom session/cache/idempotency stores require the new safety contracts. See manual/docs-md/middleware-hardening.md for migration, streaming and failure limits.
+
 ### v0.8.17 `Ignite Preview`
 
 - `=Boundary` Freeze the current IG0900 verified-platform scope to macOS arm64; declared Linux, Windows, and OpenHarmony targets remain available for experiments but are not a current support promise without matching native build/test and package-consumer evidence

@@ -751,6 +751,7 @@ public class App {
             config.tlsCertFile,
             config.tlsKeyFile,
             config.enableTlsPrecheck,
+            concurrency: config.concurrency,
             serverPreferredBackendHint: resolvedBackendHint,
             allowExperimentalServerBackend: config.allowExperimentalServerBackend,
             preparedTlsMaterialLoader: preparedTlsMaterialLoader,
@@ -1474,6 +1475,15 @@ func sendHandleForTestRequest(
             let requestBuilder = HttpRequestBuilder()
                 .method(normalizeHttpMethod(method))
                 .url(url)
+            var explicitHost = false
+            for ((name, _value) in headers) {
+                if (name.trimAscii().toAsciiLower() == "host") { explicitHost = true }
+            }
+            if (!explicitHost && !path.startsWith("http://") && !path.startsWith("https://")) {
+                // Transport ports vary between test calls; logical application
+                // authority must remain stable for routing/cache/idempotency.
+                requestBuilder.header("Host", "localhost")
+            }
             for ((k, v) in headers) {
                 requestBuilder.header(k, v)
             }

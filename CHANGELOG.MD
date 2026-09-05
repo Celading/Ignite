@@ -3,6 +3,15 @@
 ## Ignite `0800`
 > 原生 H1 默认化、原生 H2 预览、SeaJson 流式 JSON 与托管依赖收口
 
+### Unreleased — 安全与正确性集中修复
+
+- 固定 SeaJson/lisi 的现有提交，使 hosted 依赖图不再跟随移动分支。
+
+- CSRF 显式 token/会话绑定、Session 原子有效期校验和身份轮换、缓存隔离与响应快照、幂等原子占位与冲突处理。
+- 修正方法间路由参数名、strictRouting 末尾斜杠，以及 H2 拒绝 HEADERS/CONTINUATION 后的 HPACK 动态表恢复。
+- 原生 listener 消费 Config.concurrency，超额连接拒绝并在连接关闭后恢复容量。
+- 自定义会话/缓存/幂等存储有新的安全契约；迁移与流式/失败边界见 manual/docs-md/middleware-hardening.md。
+
 ### v0.8.17 `Ignite Preview`
 
 - `=边界` IG0900 当前已验证平台范围冻结为 macOS arm64；Linux、Windows、OpenHarmony 等已声明 target 继续作为实验入口保留，但在取得匹配的原生 build/test 与包消费证据前不构成当前支持承诺

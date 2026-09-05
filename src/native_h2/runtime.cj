@@ -666,7 +666,7 @@ func nativeH2ServeTransportConnection(
         maxDynamicTableSize: peerSettings.headerTableSize
     )
     var pendingRequestHead: ?NativeH2PendingRequestHead = None
-    var discardedHeaderStreamId: ?Int64 = None
+    var discardedRequestHead: ?NativeH2PendingRequestHead = None
     var lastSeenClientStreamId: Int64 = 0
     var lastAcceptedStreamId: Int64 = 0
     var completedStreams: Int64 = 0
@@ -785,15 +785,17 @@ func nativeH2ServeTransportConnection(
                 case Some(value) => value
                 case None => return
             }
-            if (let Some(discardedStreamId) <- discardedHeaderStreamId) {
+            if (let Some(discardedHead) <- discardedRequestHead) {
                 if (frame.frameType != UInt8(0x9) ||
-                    frame.streamId != discardedStreamId) {
+                    frame.streamId != discardedHead.streamId) {
                     nativeH2ProtocolFailure(
                         "native H2 refused stream requires contiguous CONTINUATION frames"
                     )
                 }
+                discardedHead.append(frame.payload)
                 if ((frame.flags & UInt8(0x4)) != UInt8(0)) {
-                    discardedHeaderStreamId = None
+                    hpackDecoder.discardRequestHead(discardedHead.headerBlock())
+                    discardedRequestHead = None
                 }
                 continue
             }
@@ -911,7 +913,11 @@ func nativeH2ServeTransportConnection(
                         discardedRequestStreams.add(frame.streamId, true)
                     }
                     if ((frame.flags & UInt8(0x4)) == UInt8(0)) {
-                        discardedHeaderStreamId = Some(frame.streamId)
+                        discardedRequestHead = Some(
+                            NativeH2PendingRequestHead(frame.streamId, endStream, headerBlock)
+                        )
+                    } else {
+                        hpackDecoder.discardRequestHead(headerBlock)
                     }
                     continue
                 }

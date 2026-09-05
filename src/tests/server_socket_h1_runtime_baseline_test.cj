@@ -93,7 +93,11 @@ class SocketH1RuntimeBaselineDelayedStream <: InputStream & Resource {
     }
 }
 
-class SocketH1RuntimeBaselineResponseCacheStore <: ResponseCacheStore {
+class SocketH1RuntimeBaselineResponseCacheStore <: ResponseCacheSnapshotStore {
+    public override func putResponse(key: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        putCallCount += 1
+    }
+
     let mtx = Mutex()
     var putCallCount: Int64 = 0
 
@@ -125,7 +129,22 @@ class SocketH1RuntimeBaselineResponseCacheStore <: ResponseCacheStore {
     }
 }
 
-class SocketH1RuntimeBaselineIdempotencyStore <: IdempotencyStore {
+class SocketH1RuntimeBaselineIdempotencyStore <: AtomicIdempotencyStore {
+    let atomicInner = MemoryIdempotencyStore()
+
+    public override func tryBegin(key: String, fingerprint: String, now: MonoTime, lifetime: Duration): IdempotencyClaim {
+        atomicInner.tryBegin(key, fingerprint, now, lifetime)
+    }
+
+    public override func complete(key: String, reservation: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        putCallCount += 1
+        atomicInner.complete(key, reservation, response, now)
+    }
+
+    public override func abandon(key: String, reservation: String): Unit {
+        atomicInner.abandon(key, reservation)
+    }
+
     let mtx = Mutex()
     var putCallCount: Int64 = 0
 
@@ -421,12 +440,13 @@ public class ServerSocketH1RuntimeBaselineTestSuite {
         })
         app.use(compressMiddleware(config: CompressConfig(minBytes: 0, skipIfNoGain: false)))
         app.use(cacheMiddleware(
-            config: CacheConfig(methods: ["POST"]),
+            config: CacheConfig(methods: ["GET"]),
             store: Some(cacheStore)
         ))
         app.use(etagMiddleware())
-        app.use(idempotencyMiddleware(store: Some(idempotencyStore)))
-        app.post("/committed-middleware", { ctx =>
+        // Use a cache-eligible method so this fixture still reaches the post-commit guard.
+        app.use(idempotencyMiddleware(config: IdempotencyConfig(methods: ["GET"]), store: Some(idempotencyStore)))
+        app.get("/committed-middleware", { ctx =>
             let body = observation.nextLiveBody()
             let _ = ctx.sendString("buffered-shadow")
             let writer = ctx.transportWriter()
@@ -444,7 +464,7 @@ public class ServerSocketH1RuntimeBaselineTestSuite {
             try {
                 socket.readTimeout = Some(Duration.second)
                 socket.write(
-                    "POST /committed-middleware HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: gzip\r\nX-Idempotency-Key: committed-1\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".toArray()
+                    "GET /committed-middleware HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: gzip\r\nX-Idempotency-Key: committed-1\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".toArray()
                 )
                 let firstResponse = readSocketH1RuntimeBaselineUntil(
                     socket,
@@ -457,7 +477,7 @@ public class ServerSocketH1RuntimeBaselineTestSuite {
                 @Assert(socketH1RuntimeBaselineContains(firstResponse, "etag:"), false)
 
                 socket.write(
-                    "POST /committed-middleware HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: gzip\r\nX-Idempotency-Key: committed-1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toArray()
+                    "GET /committed-middleware HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: gzip\r\nX-Idempotency-Key: committed-1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toArray()
                 )
                 let secondResponse = readSocketH1RuntimeBaselineUntil(
                     socket,

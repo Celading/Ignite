@@ -168,7 +168,7 @@ If you are using Ignite inside your own application repository rather than valid
 | **HTTP client** | Built-in `RestClient` with builder-style API |
 | **JSON** | `ctx.jsonSerialize` / `ctx.jsonEncode`, optional `Config.jsonEncoder`; `ignite.serializeJson` / `deserializeJson` |
 | **Files & Range** | `ctx.sendFile`, `ctx.download` (attachment name), `ctx.sendFileRange` (HTTP Range 206/416) |
-| **Large body path** | `ctx.saveBodyToFile(path)` can push large request bodies straight to disk without first forcing a full in-memory body cache |
+| **Large body path** | `ctx.saveBodyToFile(path)` avoids an additional explicit Ctx body cache; native H1/H2 still buffer inbound bodies before handler dispatch |
 | **static / staticSpa** | `app.static(prefix, root)` for static only; `app.staticSpa(prefix, root, indexFile)` for static-first + SPA fallback to index |
 | **Graceful shutdown** | `onShutdown` hook for cleanup |
 
@@ -270,7 +270,7 @@ ctx.setCookie("token", value,    // Set-Cookie
 )
 ```
 
-For large uploads, prefer `ctx.saveBodyToFile(path)` so the request body can be pushed directly to disk instead of being forced through `ctx.bodyBytes()` first. For large response bodies, `ctx.sendStream(...)` now has real HTTP/1.1 regression coverage on known-length, unknown-length, and `HEAD` paths; HTTP/2 multi-write behavior still depends on the underlying writer/TLS route and is not claimed closed from README wording alone.
+For large uploads, `ctx.saveBodyToFile(path)` avoids explicitly calling `ctx.bodyBytes()`, but native H1/H2 already buffer the inbound body before dispatch. Size memory budgets using bodyLimit and concurrency; this is not end-to-end streaming ingress. For large response bodies, `ctx.sendStream(...)` now has real HTTP/1.1 regression coverage on known-length, unknown-length, and `HEAD` paths; HTTP/2 multi-write behavior still depends on the underlying writer/TLS route and is not claimed closed from README wording alone.
 
 For per-request state, keep using `ctx.setLocal(...)` / `ctx.getLocal(...)` for string locals, or move to `ctx.setLocalValue(...)` / `ctx.getLocalValue<T>(...)` when a route or middleware needs typed request-scoped values.
 

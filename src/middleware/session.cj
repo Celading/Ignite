@@ -38,30 +38,47 @@ class SessionSweepState {
 }
 
 public func sessionMiddleware(config!: SessionConfig = SessionConfig(),
-                              store!: SessionStoreBackend = DEFAULT_SESSION_STORE): Handler {
-    let sweepState = SessionSweepState()
+                              store!: SessionStoreBackend = SessionStore()): Handler {
+    let atomicStore = match (store as AtomicSessionStore) {
+        case Some(value) => value
+        case None => throw Exception("sessionMiddleware requires AtomicSessionStore for expiry validation")
+    }
+    let sweepState = MiddlewareSweepCounter()
     { ctx: Ctx =>
         let nowMs = sessionNowMs()
-        sweepState.cleanupTicks += 1
-        if (sweepState.cleanupTicks >= config.cleanupEvery) {
+        if (sweepState.due(config.cleanupEvery)) {
             store.cleanupExpired(sessionTtlMs(config), nowMs)
-            sweepState.cleanupTicks = 0
         }
 
         var sessionId = ctx.cookies(config.cookieName) ?? ""
 
-        if (sessionId.size == 0) {
+        if (sessionId.size == 0 || !atomicStore.refreshIfFresh(sessionId, nowMs, sessionTtlMs(config))) {
             sessionId = generateRandomHex(config.idLength)
-            ctx.setCookie(config.cookieName, sessionId, maxAge: config.cookieMaxAge,
-                         path: config.cookiePath, httpOnly: config.cookieHttpOnly,
-                         secure: config.cookieSecure)
+            store.touch(sessionId, nowMs)
         }
-
-        store.touch(sessionId, nowMs)
+        // Sliding server expiry and browser cookie expiry advance together.
+        ctx.setCookie(config.cookieName, sessionId, maxAge: config.cookieMaxAge,
+                     path: config.cookiePath, httpOnly: config.cookieHttpOnly,
+                     secure: config.cookieSecure)
         ctx.setLocal("session_id", sessionId)
         let _ = store.get(sessionId, "")
         ctx.next()
     }
+}
+
+/// Invalidates the previous session and starts an empty, server-issued session.
+/// Call before storing newly authenticated privileges; old data is not copied.
+public func regenerateSession(ctx: Ctx, store: AtomicSessionStore,
+                              config!: SessionConfig = SessionConfig()): String {
+    let previous = ctx.getLocal("session_id") ?? (ctx.cookies(config.cookieName) ?? "")
+    if (previous.size > 0) { store.invalidate(previous) }
+    let sessionId = generateRandomHex(config.idLength)
+    store.touch(sessionId, sessionNowMs())
+    ctx.setLocal("session_id", sessionId)
+    ctx.setCookie(config.cookieName, sessionId, maxAge: config.cookieMaxAge,
+                 path: config.cookiePath, httpOnly: config.cookieHttpOnly,
+                 secure: config.cookieSecure)
+    sessionId
 }
 
 func sessionNowMs(): Int64 {

@@ -182,7 +182,7 @@ TLS 配置，也不提供 H2 WebSocket；完整说明见
 - 错误收得住：`bindJsonOr400` 统一常见请求绑定错误语义，首跑排障少走弯路。
 - 路由更像“框架”而不是“脚手架”：命名路由、`RouteOption.operationId`、`urlFor`、组级中间件、route-level handler array、可替换 `404/405` hook 都已经接上。
 - 联调不分家：内置 `RestClient`、Builder 模式、Retry / Hook / Observe、Cookie v2、multipart、加密请求与 X509 校验入口，响应侧可直接拿 `observeSnapshot()` / `transportTouchpoint()`，client 侧也保留 `lastClientObserveSnapshot()` / `lastClientTransportTouchpoint()` 并支持 `clearRecoverySnapshots()` 显式切段。
-- 大请求体有直落盘路径：`requestBody()` / `saveBodyToFile(...)` 可以避免先把整包 body 全塞进内存。
+- `requestBody()` / `saveBodyToFile(...)` 提供流式读取接口；当前 Native H1/H2 在派发前仍缓冲入站 body，不能据此假设大请求全程不进内存。中间件隔离、迁移与连接上限见[详细说明](manual/docs-md/middleware-hardening.md)。
 - 请求体上限可搜得到：`Config.bodyLimit` 是 Ignite 的 canonical 配置名；面向熟悉 `stdx` / 其他框架的用户，`maxRequestBodySize` 作为同义入口，含义就是 `bodyLimit == maxRequestBodySize`。
 - 静态和动态都能接：`static`、`staticSpa`、`IgniteKit` 都在公开能力面上。
 - 边界说人话：当前 HTTPS 默认路径、压缩支持范围、样例入口都写在公开文档里，不让你靠猜。
