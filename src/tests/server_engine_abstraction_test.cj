@@ -25,6 +25,42 @@ let ENGINE_TLS_KEY_A = "testdata/tls/server-key-a.pem"
 @Test
 public class ServerEngineAbstractionTestSuite {
     @TestCase
+    public func testAppShutdownRunsRemainingHooksAndClosesEngineWhenHookFails(): Unit {
+        let app = App(config: Config(enableTlsPrecheck: false))
+        let engine = SpyServerEngine()
+        let hookOrder = ArrayList<String>()
+        app.serverEngine(engine)
+        app.onShutdown({ =>
+            hookOrder.add("first")
+            throw Exception("expected first shutdown hook failure")
+        })
+        app.onShutdown({ =>
+            hookOrder.add("second")
+            throw Exception("unexpected second shutdown hook failure")
+        })
+        app.onShutdown({ =>
+            hookOrder.add("third")
+        })
+
+        var hookFailureObserved = false
+        try {
+            app.shutdown()
+        } catch (e: Exception) {
+            hookFailureObserved = contains(
+                e.message,
+                "expected first shutdown hook failure"
+            )
+        }
+
+        @Assert(hookFailureObserved, true)
+        @Assert(hookOrder.size, 3)
+        @Assert(hookOrder[0], "first")
+        @Assert(hookOrder[1], "second")
+        @Assert(hookOrder[2], "third")
+        @Assert(engine.shutdownCalled, true)
+    }
+
+    @TestCase
     public func testDefaultConfigSelectsNativeH1ServerEngineForCleartext(): Unit {
         let app = App(config: Config(enableNetworkChangeNotice: false))
         app.get("/engine-default", { ctx =>

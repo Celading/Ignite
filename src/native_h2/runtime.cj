@@ -629,7 +629,7 @@ func nativeH2ServeTransportConnection(
     }
     let preface = nativeH2ReadExactly(socket, NATIVE_H2_PREFACE.size)
     if (!nativeH2BytesEqual(preface, NATIVE_H2_PREFACE)) {
-        throw Exception("native H2 client preface is invalid")
+        nativeH2ProtocolFailure("native H2 client preface is invalid")
     }
 
     let clientSettings = nativeH2ReadFrame(socket)
@@ -666,7 +666,7 @@ func nativeH2ServeTransportConnection(
         maxDynamicTableSize: peerSettings.headerTableSize
     )
     var pendingRequestHead: ?NativeH2PendingRequestHead = None
-    var discardedDrainHeaderStreamId: ?Int64 = None
+    var discardedRequestHead: ?NativeH2PendingRequestHead = None
     var lastSeenClientStreamId: Int64 = 0
     var lastAcceptedStreamId: Int64 = 0
     var completedStreams: Int64 = 0
@@ -785,15 +785,17 @@ func nativeH2ServeTransportConnection(
                 case Some(value) => value
                 case None => return
             }
-            if (let Some(discardedStreamId) <- discardedDrainHeaderStreamId) {
+            if (let Some(discardedHead) <- discardedRequestHead) {
                 if (frame.frameType != UInt8(0x9) ||
-                    frame.streamId != discardedStreamId) {
+                    frame.streamId != discardedHead.streamId) {
                     nativeH2ProtocolFailure(
                         "native H2 refused stream requires contiguous CONTINUATION frames"
                     )
                 }
+                discardedHead.append(frame.payload)
                 if ((frame.flags & UInt8(0x4)) != UInt8(0)) {
-                    discardedDrainHeaderStreamId = None
+                    hpackDecoder.discardRequestHead(discardedHead.headerBlock())
+                    discardedRequestHead = None
                 }
                 continue
             }
@@ -897,7 +899,9 @@ func nativeH2ServeTransportConnection(
                 }
                 lastSeenClientStreamId = frame.streamId
                 let endStream = (frame.flags & UInt8(0x1)) != UInt8(0)
-                if (drainStartedAt.isSome()) {
+                if (drainStartedAt.isSome() ||
+                    streams.size + handlers.size + outbound.size >=
+                    NATIVE_H2_MAX_CONCURRENT_STREAMS) {
                     nativeH2WriteFrame(
                         socket,
                         NativeH2Frame(
@@ -909,14 +913,13 @@ func nativeH2ServeTransportConnection(
                         discardedRequestStreams.add(frame.streamId, true)
                     }
                     if ((frame.flags & UInt8(0x4)) == UInt8(0)) {
-                        discardedDrainHeaderStreamId = Some(frame.streamId)
+                        discardedRequestHead = Some(
+                            NativeH2PendingRequestHead(frame.streamId, endStream, headerBlock)
+                        )
+                    } else {
+                        hpackDecoder.discardRequestHead(headerBlock)
                     }
                     continue
-                }
-                if (streams.size + handlers.size + outbound.size +
-                    discardedRequestStreams.size >=
-                    NATIVE_H2_MAX_CONCURRENT_STREAMS) {
-                    throw Exception("native H2 concurrent stream limit exceeded")
                 }
                 lastAcceptedStreamId = frame.streamId
                 if ((frame.flags & UInt8(0x4)) != UInt8(0)) {

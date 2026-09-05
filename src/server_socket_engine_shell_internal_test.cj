@@ -418,13 +418,15 @@ class SocketServerEngineShellInternalFixture {
         listener.bind()
         connectionTask = Some(spawn {
             let accepted = listener.accept()
-            control.connectionAccepted()
-            serveSocketServerEngineShellAcceptedConnection(
-                accepted,
-                app,
-                option,
-                control
-            )
+            let connectionId = control.registerAcceptedConnection(accepted).getOrThrow()
+            try {
+                serveSocketServerEngineShellAcceptedConnection(
+                    accepted,
+                    app,
+                    option,
+                    control
+                )
+            } finally { control.settleAcceptedConnection(connectionId) }
         })
     }
 

@@ -119,6 +119,7 @@ public class Ctx {
     let _app: App
     var _params: HashMap<String, String> = HashMap<String, String>()
     var _responseHeaders: HashMap<String, String> = HashMap<String, String>()
+    let _responseHeaderEntries = ArrayList<(String, String)>()
     var _locals: HashMap<String, String> = HashMap<String, String>()
     var _localValues: HashMap<String, Any> = HashMap<String, Any>()
     var _route: ?Route = None
@@ -1156,8 +1157,13 @@ public class Ctx {
         _route
     }
 
-    func responseHeader(key: String): ?String {
+    public func responseHeader(key: String): ?String {
         _responseHeaders.get(key.trimAscii().toAsciiLower())
+    }
+
+    /// Snapshot of application response headers, preserving repeated values.
+    public func responseHeaderEntries(): Array<(String, String)> {
+        _responseHeaderEntries.toArray()
     }
 
     func rememberResponseHeader(key: String, value: String): Unit {
@@ -1165,11 +1171,21 @@ public class Ctx {
     }
 
     func setResponseHeaderTracked(key: String, value: String): Unit {
+        let normalized = key.trimAscii().toAsciiLower()
+        var index: Int64 = _responseHeaderEntries.size - 1
+        while (index >= 0) {
+            if (_responseHeaderEntries[index][0] == normalized) {
+                _responseHeaderEntries.remove(at: index)
+            }
+            index -= 1
+        }
+        _responseHeaderEntries.add((normalized, value))
         rememberResponseHeader(key, value)
         _currentRequestCarrier.setResponseHeader(key, value)
     }
 
     func addResponseHeaderTracked(key: String, value: String): Unit {
+        _responseHeaderEntries.add((key.trimAscii().toAsciiLower(), value))
         rememberResponseHeader(key, value)
         _currentRequestCarrier.addResponseHeader(key, value)
     }

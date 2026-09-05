@@ -34,7 +34,11 @@ public func cacheMiddleware(
     store!: ?ResponseCacheStore = None
 ): Handler {
     let cacheStore = resolveResponseCacheStore(store)
-    let sweepState = CacheSweepState()
+    let snapshotStore = match (cacheStore as ResponseCacheSnapshotStore) {
+        case Some(value) => value
+        case None => throw Exception("cacheMiddleware requires ResponseCacheSnapshotStore for response replay")
+    }
+    let sweepState = MiddlewareSweepCounter()
 
     { ctx: Ctx =>
         var isCacheable = false
@@ -45,7 +49,9 @@ public func cacheMiddleware(
             }
         }
 
-        if (!isCacheable) {
+        // Shared caching is opt-in by route, but identity and conditional/range
+        // requests always bypass it. A custom key does not disable these guards.
+        if (!isCacheable || (ctx.method != "GET" && ctx.method != "HEAD") || cacheRequestMustBypass(ctx)) {
             ctx.next()
             return
         }
@@ -53,23 +59,24 @@ public func cacheMiddleware(
         let key = if (let Some(gen) <- config.keyGenerator) {
             gen(ctx)
         } else {
-            ctx.method + ":" + ctx.path
+            middlewareKeyPart(ctx.method) + middlewareKeyPart(ctx.originalUrl) +
+            middlewareKeyPart(ctx.header("host") ?? "") +
+            middlewareKeyPart(ctx.header("accept") ?? "") +
+            middlewareKeyPart(ctx.header("accept-encoding") ?? "") +
+            middlewareKeyPart(ctx.header("accept-language") ?? "")
         }
+        let scopedKey = "ignite.response.v2:" + middlewareFingerprint(key.toArray())
 
         let now = MonoTime.now()
-        sweepState.cleanupTicks += 1
-        if (sweepState.cleanupTicks >= config.cleanupEvery) {
+        if (sweepState.due(config.cleanupEvery)) {
             cacheStore.cleanupExpired(now, config.expiration)
-            sweepState.cleanupTicks = 0
         }
-        if (let Some(entry) <- cacheStore.getFresh(key, now, config.expiration)) {
-            ctx.setHeader("X-Cache", "HIT")
-            if (config.cacheControl.size > 0) {
-                ctx.setHeader("Cache-Control", config.cacheControl)
+        if (let Some(entry) <- cacheStore.getFresh(scopedKey, now, config.expiration)) {
+            if (let Some(response) <- entry.response) {
+                ctx.setHeader("X-Cache", "HIT")
+                replayMiddlewareResponse(ctx, response)
+                return
             }
-            ctx.setHeader("content-type", entry.contentType)
-            ctx.sendString(entry.body)
-            return
         }
 
         ctx.setHeader("X-Cache", "MISS")
@@ -80,9 +87,48 @@ public func cacheMiddleware(
             return
         }
 
-        if (let Some(body) <- ctx.responseBody) {
-            let ct = ctx.header("content-type") ?? "text/plain"
-            cacheStore.put(key, body, ct, MonoTime.now())
+        if (cacheResponseCanStore(ctx)) {
+            if (let Some(body) <- ctx.responseBody) {
+                if (config.cacheControl.size > 0 && ctx.responseHeader("cache-control").isNone()) {
+                    ctx.setHeader("cache-control", config.cacheControl)
+                }
+                if (cacheResponseCanStore(ctx)) {
+                    snapshotStore.putResponse(scopedKey, snapshotMiddlewareResponse(ctx, body), MonoTime.now())
+                }
+            }
         }
     }
+}
+
+func cacheRequestMustBypass(ctx: Ctx): Bool {
+    if ((ctx.header("content-length") ?? "0") != "0" || ctx.header("transfer-encoding").isSome()) {
+        return true
+    }
+    for (name in ["authorization", "proxy-authorization", "x-api-key", "cookie", "range",
+                  "if-range", "if-match", "if-none-match", "if-modified-since", "if-unmodified-since"]) {
+        if (ctx.header(name).isSome()) { return true }
+    }
+    if (ctx.getLocal("session_id").isSome() || ctx.getLocal("jwt_sub").isSome() ||
+        ctx.getLocal("api_key").isSome()) { return true }
+    let policy = (ctx.header("cache-control") ?? "").toAsciiLower()
+    policy.contains("no-cache") || policy.contains("no-store") ||
+        (ctx.header("pragma") ?? "").toAsciiLower().contains("no-cache")
+}
+
+func cacheResponseCanStore(ctx: Ctx): Bool {
+    if (ctx.getLocal("session_id").isSome() || ctx.getLocal("jwt_sub").isSome() ||
+        ctx.getLocal("api_key").isSome()) { return false }
+    if (ctx.responseStatus != 200 || ctx.responseHeader("set-cookie").isSome() ||
+        ctx.responseHeader("content-encoding").isSome()) { return false }
+    let policy = (ctx.responseHeader("cache-control") ?? "").toAsciiLower()
+    if (policy.contains("no-store") || policy.contains("private") || policy.contains("no-cache")) {
+        return false
+    }
+    for (field in (ctx.responseHeader("vary") ?? "").toAsciiLower().split(",")) {
+        let name = field.trimAscii()
+        if (name.size > 0 && name != "accept" && name != "accept-encoding" && name != "accept-language") {
+            return false
+        }
+    }
+    true
 }

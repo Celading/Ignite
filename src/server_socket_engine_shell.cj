@@ -92,11 +92,16 @@ public class SocketServerEngineShellRuntimeControl {
     let _runtimeCounters = SocketServerRuntimeCounters()
     var _shutdownRequested: Bool = false
     var _listener: ?TcpServerSocket = None
+    var _acceptedConnections = HashMap<Int64, TcpSocket>()
+    var _nextAcceptedConnectionId: Int64 = 1
+    var _maxConnections: Int64 = 256 * 1024
 
     public init() {}
 
-    public func attachListener(listener: TcpServerSocket): Unit {
+    public func attachListener(listener: TcpServerSocket, maxConnections!: Int64 = 256 * 1024): Unit {
+        if (maxConnections <= 0) { throw Exception("native connection limit must be positive") }
         synchronized(_mtx) {
+            _maxConnections = maxConnections
             _shutdownRequested = false
             _listener = Some(listener)
         }
@@ -133,6 +138,35 @@ public class SocketServerEngineShellRuntimeControl {
 
     func connectionClosed(): Unit {
         _runtimeCounters.connectionClosed()
+    }
+
+    public func registerAcceptedConnection(socket: TcpSocket): ?Int64 {
+        var connectionId: ?Int64 = None
+        synchronized(_mtx) {
+            if (!_shutdownRequested && _acceptedConnections.size < _maxConnections) {
+                let nextId = _nextAcceptedConnectionId
+                _nextAcceptedConnectionId += 1
+                _acceptedConnections.add(nextId, socket)
+                connectionId = Some(nextId)
+            }
+        }
+        if (connectionId.isSome()) {
+            _runtimeCounters.connectionAccepted()
+        }
+        connectionId
+    }
+
+    public func settleAcceptedConnection(connectionId: Int64): Unit {
+        var removed = false
+        synchronized(_mtx) {
+            match (_acceptedConnections.remove(connectionId)) {
+                case Some(_) => removed = true
+                case None => ()
+            }
+        }
+        if (removed) {
+            _runtimeCounters.connectionClosed()
+        }
     }
 
     func keepAliveWaitStarted(): Unit {
@@ -184,7 +218,7 @@ func runSocketServerEngineShellListen(
     }
     let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("${option.addr}:${option.port}"))
     listener.bind()
-    control.attachListener(listener)
+    control.attachListener(listener, maxConnections: option.concurrency)
     try {
         if (let Some(cb) <- onReady) {
             cb(ServerEngineReadySignal())
@@ -225,7 +259,7 @@ func runSocketServerEngineShellTlsListen(
 ): Unit {
     let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("${option.addr}:${option.port}"))
     listener.bind()
-    control.attachListener(listener)
+    control.attachListener(listener, maxConnections: option.concurrency)
     try {
         let _ = option.loadTlsIngressContext().loadPreparedTlsMaterial()
         if (let Some(cb) <- onReady) {
@@ -271,7 +305,8 @@ func serveSocketServerEngineShellTlsTurns(
                 option,
                 app,
                 tlsAcceptedSessionReadyHook,
-                nativeTlsH2RuntimeHook
+                nativeTlsH2RuntimeHook,
+                control
             )
             acceptedConnectionCount += 1
         } catch (e: Exception) {
@@ -288,9 +323,16 @@ func serveSocketServerEngineShellTlsTurn(
     option: ServerEngineListenOption,
     app: App,
     tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook,
-    nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
+    nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook,
+    control: SocketServerEngineShellRuntimeControl
 ): Unit {
     let accepted = listener.accept()
+    let connectionId = match (control.registerAcceptedConnection(accepted)) {
+        case Some(value) => value
+        case None =>
+            accepted.close()
+            return
+    }
     try {
         serveSocketServerEngineShellStableTlsH2SocketTurns(
             accepted,
@@ -300,9 +342,9 @@ func serveSocketServerEngineShellTlsTurn(
             nativeTlsH2RuntimeHook
         )
     } finally {
-        if (!accepted.isClosed()) {
-            accepted.close()
-        }
+        try {
+            if (!accepted.isClosed()) { accepted.close() }
+        } finally { control.settleAcceptedConnection(connectionId) }
     }
 }
 
@@ -727,14 +769,21 @@ func serveSocketServerEngineShellTurns(
         try {
             let accepted = listener.accept()
             acceptedConnectionCount += 1
-            control.connectionAccepted()
+            let connectionId = match (control.registerAcceptedConnection(accepted)) {
+                case Some(value) => value
+                case None =>
+                    accepted.close()
+                    continue
+            }
             spawn {
-                serveSocketServerEngineShellAcceptedConnection(
-                    accepted,
-                    app,
-                    option,
-                    control
-                )
+                try {
+                    serveSocketServerEngineShellAcceptedConnection(
+                        accepted,
+                        app,
+                        option,
+                        control
+                    )
+                } finally { control.settleAcceptedConnection(connectionId) }
             }
         } catch (e: Exception) {
             if (control.shutdownRequested()) {
@@ -810,7 +859,6 @@ func serveSocketServerEngineShellAcceptedConnection(
         if (!accepted.isClosed()) {
             accepted.close()
         }
-        control.connectionClosed()
     }
 }
 

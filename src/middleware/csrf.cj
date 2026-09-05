@@ -16,6 +16,8 @@ public class CsrfConfig {
     public var cookieHttpOnly: Bool = true
     public var tokenLength: Int64 = 32
     public var cleanupEvery: Int64 = 64
+    /// Override when authentication uses a custom session identity.
+    public var sessionKeyGenerator: ?((Ctx) -> String) = None
 
     public init(
         cookieName!: String = "_csrf",
@@ -25,7 +27,8 @@ public class CsrfConfig {
         cookieSecure!: Bool = false,
         cookieHttpOnly!: Bool = true,
         tokenLength!: Int64 = 32,
-        cleanupEvery!: Int64 = 64
+        cleanupEvery!: Int64 = 64,
+        sessionKeyGenerator!: ?((Ctx) -> String) = None
     ) {
         this.cookieName = cookieName
         this.headerName = headerName
@@ -35,6 +38,7 @@ public class CsrfConfig {
         this.cookieHttpOnly = cookieHttpOnly
         this.tokenLength = tokenLength
         this.cleanupEvery = if (cleanupEvery > 0) { cleanupEvery } else { 64 }
+        this.sessionKeyGenerator = sessionKeyGenerator
     }
 }
 
@@ -43,19 +47,22 @@ public func csrfMiddleware(
     store!: ?CsrfTokenStore = None
 ): Handler {
     let tokenStore = resolveCsrfTokenStore(store)
-    let sweepState = CsrfSweepState()
+    let sweepState = MiddlewareSweepCounter()
     { ctx: Ctx =>
         let nowMs = csrfNowMs()
-        sweepState.cleanupTicks += 1
-        if (sweepState.cleanupTicks >= config.cleanupEvery) {
+        if (sweepState.due(config.cleanupEvery)) {
             tokenStore.cleanupExpired(nowMs, csrfTokenTtlMs(config))
-            sweepState.cleanupTicks = 0
+        }
+        let sessionKey = if (let Some(generate) <- config.sessionKeyGenerator) {
+            generate(ctx)
+        } else {
+            ctx.getLocal("session_id") ?? (ctx.cookies("ignite_session") ?? "")
         }
 
         let method = ctx.method
         if (method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "TRACE") {
             let token = generateRandomHex(config.tokenLength)
-            tokenStore.issue(token, nowMs)
+            tokenStore.issue(middlewareKeyPart(sessionKey) + token, nowMs)
             ctx.setCookie(config.cookieName, token, maxAge: config.cookieMaxAge,
                          path: config.cookiePath, httpOnly: config.cookieHttpOnly,
                          secure: config.cookieSecure)
@@ -64,18 +71,21 @@ public func csrfMiddleware(
             return
         }
 
-        let headerToken = ctx.header(config.headerName)
-        let cookieToken = ctx.cookies(config.cookieName)
-        let token = headerToken ?? (cookieToken ?? "")
+        let token = ctx.header(config.headerName) ?? ""
+        let cookieToken = ctx.cookies(config.cookieName) ?? ""
 
-        if (token.size == 0) {
+        if (token.size == 0 || cookieToken.size == 0) {
             ctx.status(403).sendString("Forbidden - CSRF token missing")
             return
         }
 
-        if (tokenStore.consume(token, nowMs, csrfTokenTtlMs(config))) {
+        if (token != cookieToken) {
+            ctx.status(403).sendString("Forbidden - CSRF token invalid")
+            return
+        }
+        if (tokenStore.consume(middlewareKeyPart(sessionKey) + token, nowMs, csrfTokenTtlMs(config))) {
             let newToken = generateRandomHex(config.tokenLength)
-            tokenStore.issue(newToken, nowMs)
+            tokenStore.issue(middlewareKeyPart(sessionKey) + newToken, nowMs)
             ctx.setCookie(config.cookieName, newToken, maxAge: config.cookieMaxAge,
                          path: config.cookiePath, httpOnly: config.cookieHttpOnly,
                          secure: config.cookieSecure)

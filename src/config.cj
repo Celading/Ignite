@@ -75,6 +75,9 @@ public struct Config {
     public var readHeaderTimeout: Duration = Duration.second * 10
     public var idleTimeout: Duration = Duration.second * 120
 
+    /// Maximum live accepted TCP connections per native listener, including TLS
+    /// handshakes and keep-alive connections. Excess sockets close before dispatch.
+    /// This is not an H2 stream/handler limit or a stdx/custom-engine guarantee.
     public var concurrency: Int64 = 256 * 1024
 
     public var enableSwagger: Bool = false

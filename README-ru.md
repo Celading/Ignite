@@ -168,7 +168,7 @@ cjpm build
 | **HTTP-клиент** | Встроенный `RestClient` в стиле builder |
 | **JSON** | `ctx.jsonSerialize` / `ctx.jsonEncode`, опционально `Config.jsonEncoder`; `ignite.serializeJson` / `deserializeJson` |
 | **Файлы и Range** | `ctx.sendFile`, `ctx.download` (имя вложения), `ctx.sendFileRange` (HTTP Range 206/416) |
-| **Путь для больших тел** | `ctx.saveBodyToFile(path)` может сразу складывать большой request body на диск, не заставляя сначала прогонять его через полный in-memory кэш |
+| **Путь для больших тел** | `ctx.saveBodyToFile(path)` позволяет избежать дополнительного кэша Ctx; Native H1/H2 всё ещё буферизуют входящее тело до вызова обработчика |
 | **static / staticSpa** | `app.static(prefix, root)` — только статика; `app.staticSpa(prefix, root, indexFile)` — статика + откат на index для SPA |
 | **Корректное завершение** | Хук `onShutdown` для освобождения ресурсов |
 
@@ -270,7 +270,7 @@ ctx.setCookie("token", value,    // Set-Cookie
 )
 ```
 
-Для больших загрузок стоит предпочитать `ctx.saveBodyToFile(path)`, чтобы тело запроса сразу шло на диск, а не через `ctx.bodyBytes()`. Для больших ответов `ctx.sendStream(...)` уже покрыт реальными HTTP/1.1-регрессиями для `known-length`, `unknown-length` и `HEAD`; поведение многократной записи в HTTP/2 по-прежнему зависит от нижнего writer/TLS-маршрута, и README не должен выдавать это за уже закрытый вопрос.
+Для больших загрузок `ctx.saveBodyToFile(path)` позволяет не вызывать `ctx.bodyBytes()`, но Native H1/H2 уже буферизуют входящее тело до вызова обработчика. Учитывайте bodyLimit и параллелизм при расчёте памяти; сквозной потоковый ввод не гарантируется. Для больших ответов `ctx.sendStream(...)` уже покрыт реальными HTTP/1.1-регрессиями для `known-length`, `unknown-length` и `HEAD`; поведение многократной записи в HTTP/2 по-прежнему зависит от нижнего writer/TLS-маршрута, и README не должен выдавать это за уже закрытый вопрос.
 
 Для request-scoped состояния можно по-прежнему использовать строковые `ctx.setLocal(...)` / `ctx.getLocal(...)`, а если middleware или route нужен typed value, теперь доступны `ctx.setLocalValue(...)` / `ctx.getLocalValue<T>(...)`.
 

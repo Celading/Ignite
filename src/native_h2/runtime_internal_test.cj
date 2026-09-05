@@ -17,6 +17,26 @@ import stdx.net.http.HttpHeaders
 @Test
 public class NativeH2RuntimeInternalTestSuite {
     @TestCase
+    public func testRefusedStreamKeepsHpackDynamicState(): Unit {
+        nativeH2AuditRefusalRecovery(false, false)
+    }
+
+    @TestCase
+    public func testRefusedContinuationKeepsHpackDynamicState(): Unit {
+        nativeH2AuditRefusalRecovery(false, true)
+    }
+
+    @TestCase
+    public func testDrainRefusalKeepsHpackForAcceptedStreamTrailers(): Unit {
+        nativeH2AuditRefusalRecovery(true, false)
+    }
+
+    @TestCase
+    public func testDrainRefusedContinuationKeepsHpackForAcceptedStreamTrailers(): Unit {
+        nativeH2AuditRefusalRecovery(true, true)
+    }
+
+    @TestCase
     public func testNativeH2AppResponseWriterLifecycleRejectsWritesAfterClose(): Unit {
         let request = NativeH2SingleStreamRequest(
             1,
@@ -2970,4 +2990,96 @@ func nativeH2ContainsBytes(input: Array<UInt8>, target: Array<UInt8>): Bool {
         start += 1
     }
     false
+}
+
+func nativeH2AuditRefusalRecovery(drain: Bool, fragmented: Bool): Unit {
+    let listener = TcpServerSocket(bindAt: IPSocketAddress.parse("127.0.0.1:0"))
+    listener.bind()
+    let port = (listener.localAddress as IPSocketAddress)?.port ??
+        throw Exception("HPACK refusal fixture has no port")
+    let app = App(config: Config(enableNetworkChangeNotice: false))
+    app.get("/", { ctx => ctx.sendString("recovered") })
+    let control = NativeH2ConnectionControl()
+    let server = spawn {
+        let accepted = listener.accept()
+        accepted.readTimeout = Some(Duration.second * 3)
+        accepted.writeTimeout = Some(Duration.second * 3)
+        try {
+            serveNativeH2AppConnection(accepted, app, control: Some(control))
+        } finally { accepted.close() }
+    }
+    let client = TcpSocket("127.0.0.1", port)
+    try {
+        client.connect(timeout: Some(Duration.second * 2))
+        client.readTimeout = Some(Duration.second * 3)
+        client.writeTimeout = Some(Duration.second * 3)
+        client.write(NATIVE_H2_PREFACE)
+        nativeH2WriteFrame(client, NativeH2Frame(UInt8(4), UInt8(0), 0, []))
+        let _ = nativeH2ReadFrame(client)
+        let _ = nativeH2ReadFrame(client)
+        let base = nativeH2TestRequestHeadersForMethod("/", "GET")
+        let held = if (drain) { Int64(1) } else { NATIVE_H2_MAX_CONCURRENT_STREAMS }
+        for (index in 0..held) {
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(1), UInt8(4), index * 2 + 1, base))
+        }
+        if (drain) {
+            // The server must observe the accepted stream before the drain starts.
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(6), UInt8(0), 0, Array<UInt8>(8, repeat: 0)))
+            let pong = nativeH2ReadFrame(client)
+            @Assert(pong.frameType, UInt8(6))
+            control.requestDrain(timeout: Duration.second * 2)
+            let goAway = nativeH2ReadFrame(client)
+            @Assert(goAway.frameType, UInt8(7))
+        }
+        let refusedId = held * 2 + 1
+        let literal = nativeH2TestLiteralHeader("x-audit", "seed")
+        literal[0] = UInt8(0x40)
+        let payload = nativeH2RuntimeTestConcatBytes(base, literal)
+        if (fragmented) {
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(1), UInt8(1), refusedId,
+                nativeH2Slice(payload, 0, payload.size - 2)))
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(9), UInt8(4), refusedId,
+                nativeH2Slice(payload, payload.size - 2, payload.size)))
+        } else {
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(1), UInt8(5), refusedId, payload))
+        }
+        let refused = nativeH2ReadFrame(client)
+        @Assert(refused.frameType, UInt8(3))
+        @Assert(refused.streamId, refusedId)
+        @Assert(nativeH2ClientDecode32Bit(refused.payload, 0), NATIVE_H2_ERROR_REFUSED_STREAM)
+        let responseId = if (drain) { Int64(1) } else { refusedId + 2 }
+        if (drain) {
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(1), UInt8(5), 1, [UInt8(0xbe)]))
+        } else {
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(3), UInt8(0), 1,
+                nativeH2ErrorCodePayload(NATIVE_H2_ERROR_CANCEL)))
+            nativeH2WriteFrame(client, NativeH2Frame(UInt8(1), UInt8(5), responseId,
+                nativeH2RuntimeTestConcatBytes(base, [UInt8(0xbe)])))
+        }
+        var recovered = false
+        for (_ in 0..10) {
+            let frame = nativeH2ReadFrame(client)
+            @Assert(frame.frameType != UInt8(7), true)
+            if (frame.frameType == UInt8(0) && frame.streamId == responseId) {
+                @Assert(String.fromUtf8(frame.payload), "recovered")
+                recovered = true
+                break
+            }
+        }
+        @Assert(recovered, true)
+    } finally {
+        try { client.close() } catch (_: Exception) {}
+        try { listener.close() } catch (_: Exception) {}
+        let _ = server.get(Duration.second * 4)
+    }
+}
+
+func nativeH2RuntimeTestConcatBytes(
+    first: Array<UInt8>,
+    second: Array<UInt8>
+): Array<UInt8> {
+    let out = ArrayList<UInt8>()
+    for (value in first) { out.add(value) }
+    for (value in second) { out.add(value) }
+    out.toArray()
 }

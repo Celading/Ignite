@@ -5,6 +5,8 @@ import ignite.{
     ServerEngine,
     ServerEngineListenOption,
     ServerEngineReadySignal,
+    ServerRuntimeObservabilityProvider,
+    ServerRuntimeCounterSnapshot,
     ServerEngineTransportTouchpointOverride,
     ServerTransportTouchpoint,
     SocketServerEngineShellRuntimeControl
@@ -19,9 +21,13 @@ public class NativeH2ServerEngineException <: Exception {
 
 /// Experimental cleartext prior-knowledge HTTP/2 server for App.listen().
 public class NativeH2ServerEngine <:
-    ServerEngine & ServerEngineTransportTouchpointOverride {
+    ServerEngine & ServerEngineTransportTouchpointOverride & ServerRuntimeObservabilityProvider {
     let control = SocketServerEngineShellRuntimeControl()
     let connectionControl = NativeH2ConnectionControl()
+
+    public override func runtimeCounterSnapshot(): ServerRuntimeCounterSnapshot {
+        control.runtimeCounterSnapshot()
+    }
 
     public override func overrideTransportTouchpoint(
         addr: String,
@@ -58,7 +64,7 @@ public class NativeH2ServerEngine <:
             bindAt: IPSocketAddress.parse("${option.addr}:${option.port}")
         )
         listener.bind()
-        control.attachListener(listener)
+        control.attachListener(listener, maxConnections: option.concurrency)
         connectionControl.reset()
         try {
             if (let Some(cb) <- onReady) {
@@ -115,6 +121,12 @@ func serveNativeH2AppConnections(
     while (!control.shutdownRequested()) {
         try {
             let accepted = listener.accept()
+            let connectionId = match (control.registerAcceptedConnection(accepted)) {
+                case Some(value) => value
+                case None =>
+                    accepted.close()
+                    continue
+            }
             connectionControl.connectionOpened()
             spawn {
                 try {
@@ -126,6 +138,7 @@ func serveNativeH2AppConnections(
                     )
                 } finally {
                     connectionControl.connectionClosed()
+                    control.settleAcceptedConnection(connectionId)
                 }
             }
         } catch (e: Exception) {

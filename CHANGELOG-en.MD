@@ -3,6 +3,17 @@
 ## Ignite `0800`
 > Native H1 default, native H2 preview, SeaJson streaming JSON, and hosted dependency closure
 
+### Unreleased — security and correctness repair
+
+- Pin the NEXT-verified JinguiSSL/SeaJson/lisi revisions instead of following moving refs.
+
+- Require explicit session-bound CSRF tokens; atomically validate sessions; isolate response caches and preserve response metadata; reserve idempotent work atomically.
+- Preserve route-specific parameter names and strict trailing slashes; maintain HPACK dynamic state through refused HEADERS/CONTINUATION.
+- Enforce Config.concurrency at native listener connection admission and restore capacity after close.
+- Custom session/cache/idempotency stores require the new safety contracts. See manual/docs-md/middleware-hardening.md for migration, streaming and failure limits.
+
+- Backport shutdown-hook failure isolation and restore package closure by including eight still-referenced implementation files.
+
 ### v0.8.17 `Ignite Preview`
 
 - `=Docs` Extend the trilingual README with the 0.8.16 capability boundaries, and document Native H1 100/417, typed request admission, plus ClientResponse owned-header compatibility in the Manual

@@ -56,7 +56,7 @@ identity，避免为微小 wire 收益支付 codec 与 content-coding 成本。�
 
 ### `csrfMiddleware`
 
-采用双提交 Cookie 思路做 CSRF 校验，适合仍然保留 Cookie 会话的管理端或表单类服务。
+写请求必须显式提交与 Cookie 相等的 header token，并绑定可用的会话上下文；token 原子单次消费。会话认证中应先安装 sessionMiddleware。完整配置与迁移见[中间件隔离说明](middleware-hardening.md)。
 
 ### `basicAuthMiddleware`
 
@@ -162,7 +162,7 @@ identity，避免为微小 wire 收益支付 codec 与 content-coding 成本。�
 
 ### `cacheMiddleware`
 
-做内存缓存 GET 响应，适合轻量只读接口和静态型数据输出。
+缓存可安全共享的 buffered GET 200 响应，区分查询和协商头，绕过身份请求、private/no-store、Set-Cookie 和不可重放响应，并保留状态与应用头。自定义存储需支持完整响应 snapshot，见[中间件隔离说明](middleware-hardening.md)。
 
 ### `compressMiddleware`
 
@@ -191,7 +191,7 @@ stream 在无法预知最终收益时，仅在 `skipIfNoGain: false` 下启用�
 
 ### `sessionMiddleware`
 
-提供会话 ID Cookie 与 SessionStore 组合，适合仍需要服务端会话态的管理端场景。
+提供服务器签发的会话 ID、访问时原子过期校验与续期，以及登录后 regenerateSession。默认 store 按中间件实例隔离；共享需显式传入。自定义 backend 必须支持 AtomicSessionStore，见[中间件隔离说明](middleware-hardening.md)。
 
 ### `redirectMiddleware`
 
@@ -215,7 +215,7 @@ stream 在无法预知最终收益时，仅在 `skipIfNoGain: false` 下启用�
 
 ### `idempotencyMiddleware`
 
-围绕 `X-Idempotency-Key` 做请求幂等控制，适合支付、任务派发、重试写请求等场景。
+围绕 `X-Idempotency-Key` 原子占位：同键并发返回 409，完成后重放 buffered 响应，同键不同请求体返回 409，并隔离路由与身份。支付和外部任务副作用仍需业务持久化保证；流式、失败与重启边界以及自定义存储迁移见[中间件隔离说明](middleware-hardening.md)。
 
 ### `proxyMiddleware`
 

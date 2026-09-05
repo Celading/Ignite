@@ -737,6 +737,7 @@ public class App {
             config.tlsCertFile,
             config.tlsKeyFile,
             config.enableTlsPrecheck,
+            concurrency: config.concurrency,
             serverPreferredBackendHint: resolvedBackendHint,
             allowExperimentalServerBackend: config.allowExperimentalServerBackend,
             preparedTlsMaterialLoader: preparedTlsMaterialLoader,
@@ -889,11 +890,17 @@ public class App {
     }
 
     public func shutdown(): Unit {
-        stopNetworkMonitor()
-        for (hook in _shutdownHooks) {
-            hook()
-        }
-        _engine.shutdown()
+        var shutdownFailure: ?Exception = None
+        try {
+            stopNetworkMonitor()
+            for (hook in _shutdownHooks) {
+                try { hook() } catch (e: Exception) {
+                    if (shutdownFailure.isNone()) { shutdownFailure = Some(e) }
+                }
+            }
+        } catch (e: Exception) { shutdownFailure = Some(e) }
+        try { _engine.shutdown() } catch (e: Exception) { shutdownFailure = Some(e) }
+        if (let Some(failure) <- shutdownFailure) { throw failure }
     }
 
     // ── Internal ──
@@ -1411,6 +1418,15 @@ func sendHandleForTestRequest(
             let requestBuilder = HttpRequestBuilder()
                 .method(normalizeHttpMethod(method))
                 .url(url)
+            var explicitHost = false
+            for ((name, _value) in headers) {
+                if (name.trimAscii().toAsciiLower() == "host") { explicitHost = true }
+            }
+            if (!explicitHost && !path.startsWith("http://") && !path.startsWith("https://")) {
+                // Transport ports vary between test calls; logical application
+                // authority must remain stable for routing/cache/idempotency.
+                requestBuilder.header("Host", "localhost")
+            }
             for ((k, v) in headers) {
                 requestBuilder.header(k, v)
             }
