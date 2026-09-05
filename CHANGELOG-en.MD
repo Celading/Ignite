@@ -12,6 +12,8 @@
 - Enforce Config.concurrency at native listener connection admission and restore capacity after close.
 - Custom session/cache/idempotency stores require the new safety contracts. See manual/docs-md/middleware-hardening.md for migration, streaming and failure limits.
 
+- Use transport body-size metadata for cache eligibility, including H2 DATA without Content-Length; expose non-consuming Ctx.requestBodySize and bypass unknown sizes.
+
 ### v0.8.17 `Ignite Preview`
 
 - `=Boundary` Freeze the current IG0900 verified-platform scope to macOS arm64; declared Linux, Windows, and OpenHarmony targets remain available for experiments but are not a current support promise without matching native build/test and package-consumer evidence

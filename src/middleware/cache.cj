@@ -101,6 +101,12 @@ public func cacheMiddleware(
 }
 
 func cacheRequestMustBypass(ctx: Ctx): Bool {
+    // HTTP/2 DATA does not require a Content-Length header. Only a known
+    // empty transport body is eligible; do not consume unknown streams here.
+    match (ctx.requestBodySize()) {
+        case Some(size) => if (size != 0) { return true }
+        case None => return true
+    }
     if ((ctx.header("content-length") ?? "0") != "0" || ctx.header("transfer-encoding").isSome()) {
         return true
     }

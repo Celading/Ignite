@@ -12,6 +12,8 @@
 - 原生 listener 消费 Config.concurrency，超额连接拒绝并在连接关闭后恢复容量。
 - 自定义会话/缓存/幂等存储有新的安全契约；迁移与流式/失败边界见 manual/docs-md/middleware-hardening.md。
 
+- 缓存资格使用传输层 body 大小，拒绝无 Content-Length 的 H2 DATA 与未知大小；Ctx 提供不消费流的 requestBodySize 元数据接口。
+
 ### v0.8.17 `Ignite Preview`
 
 - `=边界` IG0900 当前已验证平台范围冻结为 macOS arm64；Linux、Windows、OpenHarmony 等已声明 target 继续作为实验入口保留，但在取得匹配的原生 build/test 与包消费证据前不构成当前支持承诺

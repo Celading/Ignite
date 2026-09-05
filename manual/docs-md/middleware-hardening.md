@@ -29,7 +29,7 @@ let onAuthenticated = { ctx: Ctx =>
 
 ## 响应缓存
 
-默认缓存面向公共只读 GET；methods 可选择 GET/HEAD，其他方法与带请求体的请求始终绕过。默认键包含 method、完整请求 URL、Host、Accept、Accept-Encoding 与 Accept-Language，避免不同查询串复用一份响应。带身份、Cookie、条件请求或 Range 的请求绕过缓存；请求的 no-cache/no-store 也会绕过。自定义 keyGenerator 不关闭这些资格检查。
+默认缓存面向公共只读 GET；methods 可选择 GET/HEAD，其他方法、非空请求体及未知 body 大小的请求始终绕过。`Ctx.requestBodySize()` 返回传输层已知大小，None 不等于空；H2 DATA 即使没有 Content-Length 也会正确绕过，检查本身不消费请求流。默认键包含 method、完整请求 URL、Host、Accept、Accept-Encoding 与 Accept-Language，避免不同查询串复用一份响应。带身份、Cookie、条件请求或 Range 的请求绕过缓存；请求的 no-cache/no-store 也会绕过。自定义 keyGenerator 不关闭这些资格检查。
 
 仅缓存可重放的 buffered 200 响应。private/no-store/no-cache、Set-Cookie、已提交响应和预编码 body 不入缓存；未知 Vary 字段也绕过。缓存保存响应状态与应用头，包括 Content-Type、ETag、Cache-Control；连接头和长度/framing 由当前传输重新生成。重复应用头保持重复值。
 
