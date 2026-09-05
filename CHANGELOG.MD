@@ -5,6 +5,7 @@
 
 ### Unreleased — 安全与正确性集中修复
 
+
 - 固定 NEXT 已验证的 JinguiSSL/SeaJson/lisi 提交，使 hosted 依赖图不再跟随移动分支。
 
 - CSRF 显式 token/会话绑定、Session 原子有效期校验和身份轮换、缓存隔离与响应快照、幂等原子占位与冲突处理。
@@ -13,6 +14,8 @@
 - 自定义会话/缓存/幂等存储有新的安全契约；迁移与流式/失败边界见 manual/docs-md/middleware-hardening.md。
 
 - 兼容回迁 shutdown hook 异常隔离；修正 8 个非测试源码排除项以恢复包依赖闭包。
+
+- 缓存资格使用传输层 body 大小，拒绝无 Content-Length 的 H2 DATA 与未知大小；Ctx 提供不消费流的 requestBodySize 元数据接口。
 
 ### v0.8.17 `Ignite Preview`
 

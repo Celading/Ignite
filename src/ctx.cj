@@ -207,6 +207,12 @@ public class Ctx {
         _currentRequestCarrier.requestTrailerValue(key)
     }
 
+    /// Known transport body size; None means unknown, not an empty body.
+    /// This reads metadata without consuming the request stream.
+    public func requestBodySize(): ?Int64 {
+        _currentRequestCarrier.requestBodySize()
+    }
+
     public func requestBody(): InputStream {
         if (let Some(cached) <- _bodyBytesCache) {
             return CachedRequestBodyReplayInputStream(toRequestBodyReplayByteArray(cached))

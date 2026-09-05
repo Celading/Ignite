@@ -5,6 +5,7 @@
 
 ### Unreleased — security and correctness repair
 
+
 - Pin the NEXT-verified JinguiSSL/SeaJson/lisi revisions instead of following moving refs.
 
 - Require explicit session-bound CSRF tokens; atomically validate sessions; isolate response caches and preserve response metadata; reserve idempotent work atomically.
@@ -13,6 +14,8 @@
 - Custom session/cache/idempotency stores require the new safety contracts. See manual/docs-md/middleware-hardening.md for migration, streaming and failure limits.
 
 - Backport shutdown-hook failure isolation and restore package closure by including eight still-referenced implementation files.
+
+- Use transport body-size metadata for cache eligibility, including H2 DATA without Content-Length; expose non-consuming Ctx.requestBodySize and bypass unknown sizes.
 
 ### v0.8.17 `Ignite Preview`
 

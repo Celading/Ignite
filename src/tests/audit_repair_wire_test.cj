@@ -10,6 +10,43 @@ import std.sync.{AtomicBool, AtomicInt64}
 @Test
 public class AuditRepairWireTestSuite {
     @TestCase
+    public func testH2CacheBypassesDataWithoutContentLengthAndStillCachesEmptyRequests(): Unit {
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        let port = reserveServerEngineAbstractionLoopbackPort()
+        let ready = AtomicBool(false)
+        let calls = AtomicInt64(0)
+        useExperimentalNativeH2ServerEngine(app)
+        app.use(cacheMiddleware())
+        app.get("/body", { ctx =>
+            calls.fetchAdd(1)
+            ctx.setHeader("x-request-length-header", ctx.header("content-length") ?? "absent")
+            ctx.setHeader("x-known-body-size", (ctx.requestBodySize() ?? -1).toString())
+            let body = ctx.bodyString()
+            ctx.sendString(if (body.size == 0) { "empty" } else { body })
+        })
+        app.onStartupObserve({ event => if (event.phase == "ready") { ready.store(true) } })
+        let server = spawn { app.listen("127.0.0.1", port) }
+        try {
+            waitForNativeH2ServerEngineReady(ready)
+            let first = runNativeH2ServerEngineBatch(port, [NativeH2ClientRequest(
+                "GET", "http", "localhost", "/body", body: "one".toArray())])[0]
+            let second = runNativeH2ServerEngineBatch(port, [NativeH2ClientRequest(
+                "GET", "http", "localhost", "/body", body: "two".toArray())])[0]
+            @Assert(first.header("x-request-length-header") ?? "", "absent")
+            @Assert(second.header("x-request-length-header") ?? "", "absent")
+            @Assert(second.header("x-known-body-size") ?? "", "3")
+            @Assert(String.fromUtf8(first.body), "one")
+            @Assert(String.fromUtf8(second.body), "two")
+            let empty = NativeH2ClientRequest("GET", "http", "localhost", "/body")
+            @Assert(String.fromUtf8(runNativeH2ServerEngineBatch(port, [empty])[0].body), "empty")
+            let replay = runNativeH2ServerEngineBatch(port, [empty])[0]
+            @Assert(replay.header("x-cache") ?? "", "HIT")
+            @Assert(replay.header("x-known-body-size") ?? "", "0")
+            @Assert(calls.load(), Int64(3))
+        } finally { shutdownServerEngineAbstractionApp(app, server) }
+    }
+
+    @TestCase
     public func testConcurrentH2IdempotencyExecutesOnceAndThenReplays(): Unit {
         let app = App(config: Config(enableNetworkChangeNotice: false))
         let port = reserveServerEngineAbstractionLoopbackPort()
