@@ -276,7 +276,13 @@ fi
 if [[ "${SKIP_COMPILE}" == 0 ]]; then
   log 'START compile-once'
   set +e
-  (cd "${ROOT}" && "${CJPM_BIN}" test --no-run --parallel 1 --no-progress --no-color src/tests) >"${OUT}/compile.log" 2>&1
+  # Compile the ROOT package scope, because that is the scope the stage probes
+  # run with `--skip-build --filter` (e.g. NativeTlsPoolPressureInternalTestSuite
+  # lives in src/client/, not in src/tests). Compiling `src/tests` here left the
+  # root-scope unittest binary unbuilt, so every filtered case was reported as
+  # SKIPPED and cjpm exited non-zero — the "cycle-1 aborted at native-tls-pool"
+  # residual that was misattributed to the toolchain.
+  (cd "${ROOT}" && "${CJPM_BIN}" test --no-run --parallel 1 --no-progress --no-color) >"${OUT}/compile.log" 2>&1
   compile_exit="$?"
   set -e
   if [[ "${compile_exit}" -ne 0 ]]; then
