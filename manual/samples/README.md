@@ -5,7 +5,8 @@
 在开始之前，建议先读：
 
 1. [`../../README.md`](../../README.md)
-2. [`../docs-md/Guide.md`](../docs-md/Guide.md)
+2. [`../docs-md/first-run-environment.md`](../docs-md/first-run-environment.md) —— 首跑失败先看这张「报错 → 处置」表
+3. [`../docs-md/Guide.md`](../docs-md/Guide.md)
 
 Run commands from the repository root that contains `cjpm.toml`.
 

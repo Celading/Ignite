@@ -91,6 +91,7 @@ See the [0800 Preview boundary](https://gitcode.com/cinyu/ignite-cangjie/blob/ig
 - Cangjie standard extension library [`cangjie-stdx`](https://gitcode.com/Cangjie/cangjie_stdx/releases/v1.1.0-beta.24.1)
   - For [Cangjie nightly (with stdx)](https://gitcode.com/Cangjie/nightly_build) if needed
 - Platforms: see the support matrix below for the exact OS / platform lines.
+- First-run build or link failures (stdx directory name, macOS `SDKROOT`, missing static libraries): see [first-run environment](manual/docs-md/first-run-environment.md) for the error → fix table.
 
 ### Adding dependencies
 

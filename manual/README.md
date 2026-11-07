@@ -5,9 +5,10 @@
 ## 推荐阅读顺序
 
 1. [`../README.md`](../README.md)
-2. [`docs-md/README.md`](docs-md/README.md)
-3. [`samples/README.md`](samples/README.md)
-4. [`../CHANGELOG.MD`](../CHANGELOG.MD) / [`../CHANGELOG-en.MD`](../CHANGELOG-en.MD)
+2. [`docs-md/first-run-environment.md`](docs-md/first-run-environment.md)（跑不起来时先看这份）
+3. [`docs-md/README.md`](docs-md/README.md)
+4. [`samples/README.md`](samples/README.md)
+5. [`../CHANGELOG.MD`](../CHANGELOG.MD) / [`../CHANGELOG-en.MD`](../CHANGELOG-en.MD)
 
 ## 各入口负责什么
 

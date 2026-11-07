@@ -111,6 +111,7 @@ Ignite 的价值不是替代官方底层，而是把这些高频重复劳动收�
 - 仓颉标准扩展库 [`cangjie-stdx`](https://gitcode.com/Cangjie/cangjie_stdx/releases/v1.1.0-beta.24.1)
   >如需[`仓颉 nightly[含stdx链接]`](https://gitcode.com/Cangjie/nightly_build)
 - 支持平台：详见下方《支持平台》矩阵（已区分 OpenHarmony、HarmonyOS、EulerOS 与通用 Linux）
+- 首跑失败时先看 [首跑环境对照](manual/docs-md/first-run-environment.md)：stdx 目录名不匹配、macOS `SDKROOT`、缺静态库这三类问题各有「报错 → 处置」一行
 - 依赖接入：稳定版可走中心仓，0800 Preview 必须选择 GitCode 或 GitHub 的 `ig0800` 分支；完整说明见 [安装指南](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/Guide.md)。
 
 稳定版中心仓：
@@ -245,7 +246,7 @@ ignite/
 
 这里的状态描述当前仓库实际持有的证据，不把 `cjpm.toml` 中存在 target
 等同于构建、测试、打包、安装或设备认证。IG0900 当前已验证支持范围
-仅包含 macOS arm64；其余 target 可以继续用于实验，但不属于本阶段支持承诺。
+包含 macOS arm64，以及 Cangjie 1.1.3 / stdx 1.1.3.1 下的 Windows 10 x64；其余 target 继续按各行证据分级。
 
 | 系统 / 平台 | 架构 / target | 当前证据 | 边界 |
 |:---|:---|:---:|:---|
@@ -254,7 +255,7 @@ ignite/
 | Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建；IG0900 未验证 | 精确 1.1.3 回放止于宿主容量，target 保留为实验，不构成当前支持承诺 |
 | Linux | aarch64 / `aarch64-unknown-linux-gnu` | IG0900 未列入已验证范围 | target 保留为实验；当前主机缺对应 stdx/runtime 资产 |
 | EulerOS | Taishan / x86_64 | IG0900 未列入已验证范围 | GNU/Linux target 复用不等于发行版认证 |
-| Windows | x86_64 / `x86_64-w64-mingw32` | IG0900 未列入已验证范围 | target 保留为实验；缺原生 build/test 与包消费证据 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Windows 10 原生验证通过 | Cangjie 1.1.3 / stdx 1.1.3.1；1764 项全量测试及独立库文件消费者构建通过；不涵盖 Windows 11、ARM、安装包或无运行时应用认证 |
 | OpenHarmony | aarch64 / `aarch64-linux-ohos` | IG0900 未列入已验证范围 | target 保留为实验；缺 OHOS SDK/sysroot、原生证据和下游应用所有者 |
 | OpenHarmony | x86_64 | 当前不支持 | 未声明 target，也无当前通过声明 |
 | HarmonyOS | arm64 应用集成 | IG0900 未列入已验证范围 | Ignite 是库；没有 HAP/HSP/HAR 下游应用、签名、安装或启动证据 |
