@@ -9,6 +9,7 @@ CJPM_BIN="${IGNITE_TEST_CJPM_BIN:-cjpm}"
 RUN_DIR="${IGNITE_TEST_OUTPUT_DIR:-}"
 TIER2_RUNNER="${ROOT}/scripts/ci/run-tier2-socket-wire.sh"
 TIER3_RUNNER="${ROOT}/scripts/ci/run-tier3-h2spec.sh"
+SAMPLE_SMOKE_RUNNER="${ROOT}/scripts/ci/run-sample-smoke.sh"
 H2SPEC_BIN="${IGNITE_TEST_H2SPEC_BIN:-}"
 TMP_ROOT="${IGNITE_TEST_TMP_ROOT:-${TMPDIR:-/tmp}}"
 TMP_ROOT="${TMP_ROOT%/}"
@@ -18,9 +19,10 @@ usage() {
 Usage: scripts/ci/run-tiered-tests.sh [options]
 
 Options:
-  --tier <0|1|2|3|all>      0: build + test compile; 1: serial src/tests;
+  --tier <0|1|2|3|4|all>    0: build + test compile; 1: serial src/tests;
                             2: manifest-driven real socket/wire suites;
                             3: fixed-version complete h2spec profile;
+                            4: Golden Path sample smoke (build + run + assert);
                             all: accepted Tier 0 + Tier 1 baseline
   --attempts <N>            Clean-target attempts per stage (default: 1)
   --continue-after-failure  Continue collecting attempts/stages after a failure
@@ -66,8 +68,8 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "${TIER}" in
-  0|1|2|3|all) ;;
-  *) echo "[tiered-tests] tier must be 0, 1, 2, 3, or all" >&2; exit 2 ;;
+  0|1|2|3|4|all) ;;
+  *) echo "[tiered-tests] tier must be 0, 1, 2, 3, 4, or all" >&2; exit 2 ;;
 esac
 
 if [[ ! "${ATTEMPTS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -190,6 +192,11 @@ run_stage_attempt() {
         command+=(--h2spec-bin "${H2SPEC_BIN}")
       fi
       ;;
+    tier-sample-smoke)
+      # Golden Path only. native_*_hardening/** and h2wire/** stay out: they are
+      # CI harness and a preview path, not first-run samples.
+      command=("${SAMPLE_SMOKE_RUNNER}" --output-dir "${attempt_dir}/sample-smoke")
+      ;;
     *)
       echo "[tiered-tests] internal error: unknown stage ${stage}" >&2
       return 2
@@ -238,6 +245,7 @@ case "${TIER}" in
   1) STAGES=(tier1-tests) ;;
   2) STAGES=(tier2-socket-wire) ;;
   3) STAGES=(tier3-h2spec) ;;
+  4) STAGES=(tier-sample-smoke) ;;
   all) STAGES=(tier0-build tier0-test-compile tier1-tests) ;;
 esac
 
