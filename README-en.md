@@ -871,9 +871,9 @@ ignite/
 
 The status below describes evidence currently held by this repository. A target
 entry in `cjpm.toml` is not by itself build, test, package, install, or device
-certification. The current IG0900 verified-support scope contains macOS arm64
-only; other targets remain available for experimentation without becoming a
-current support promise.
+certification. The current IG0900 verified scope includes macOS arm64 and
+Windows 10 x64 with Cangjie 1.1.3 / stdx 1.1.3.1. Other targets retain the
+evidence boundaries listed below.
 
 | OS / Platform | Architecture / target | Current evidence | Boundary |
 |:---|:---|:---:|:---|
@@ -882,7 +882,7 @@ current support promise.
 | Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 release baseline built; IG0900 unverified | The exact 1.1.3 replay stopped on host capacity; the target remains experimental, not a current support promise |
 | Linux | aarch64 / `aarch64-unknown-linux-gnu` | Outside the IG0900 verified scope | Target retained for experiments; matching stdx/runtime assets are absent on the current host |
 | EulerOS | Taishan / x86_64 | Outside the IG0900 verified scope | GNU/Linux target reuse is not distribution certification |
-| Windows | x86_64 / `x86_64-w64-mingw32` | Outside the IG0900 verified scope | Target retained for experiments; native build/test and package-consumer evidence is absent |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Native Windows 10 verification passed | Cangjie 1.1.3 / stdx 1.1.3.1; 1764 full-suite tests and an independent library-source consumer build passed; excludes Windows 11, ARM, installers and runtime-free app certification |
 | OpenHarmony | aarch64 / `aarch64-linux-ohos` | Outside the IG0900 verified scope | Target retained for experiments; OHOS SDK/sysroot, native evidence, and a downstream app owner are absent |
 | OpenHarmony | x86_64 | Currently unsupported | No target declaration and no current acceptance claim |
 | HarmonyOS | arm64 application integration | Outside the IG0900 verified scope | Ignite is a library; no downstream HAP/HSP/HAR app, signing, install, or launch evidence exists |
@@ -911,7 +911,7 @@ installation, launch, and device receipts apply only to a real downstream app;
 ### Quick start for this release
 
 - Start with `manual/samples/hello` if you want a 10-second first run.
-- Move to `manual/samples/api` if you want to see routing, JSON, middleware-friendly CRUD flow, and `bindJsonOr400`.
+- Move to `manual/samples/api` if you want to see routing, JSON and middleware-friendly CRUD flow. The sample binds `?title=` from the query string; `bindJsonOr400` is a framework capability covered in *Request bind & validate* above and in `manual/docs-md/api.md`, and is not exercised by that sample.
 - Move to `manual/samples/swagger` if you want to understand Swagger metadata, first-run verification semantics, and `kmode` gating together.
 - Try `manual/samples/client` when you want a full Server/Client round trip with encrypted JSON, multipart, and request-building flow.
 

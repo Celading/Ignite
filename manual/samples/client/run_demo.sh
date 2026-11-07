@@ -41,8 +41,20 @@ detect_stdx_static() {
   fi
 
   if [[ -n "${CANGJIE_STDX_PATH:-}" && -d "${CANGJIE_STDX_PATH}" ]]; then
+    local os_token=""
+    local arch_token=""
+    case "$(uname -s)" in
+      Darwin) os_token="darwin" ;;
+      Linux) os_token="linux" ;;
+    esac
+    case "$(uname -m)" in
+      arm64|aarch64) arch_token="aarch64" ;;
+      x86_64|amd64) arch_token="x86_64" ;;
+    esac
+
     local hit
-    hit="$(find "${CANGJIE_STDX_PATH}" -maxdepth 4 -type d -path "*/cj_stdx_*_llvm/static" | head -n 1)"
+    hit="$(find "${CANGJIE_STDX_PATH}" -maxdepth 4 -type d -name static \
+      -path "*${os_token}*${arch_token}*" -exec test -d '{}/stdx' \; -print | head -n 1)"
     if [[ -n "${hit}" ]]; then
       printf '%s\n' "${hit}"
       return 0
@@ -83,7 +95,7 @@ ensure_cangjie_env
 STDX_STATIC="$(detect_stdx_static || true)"
 if [[ -z "${STDX_STATIC}" ]]; then
   echo "[client-demo] cannot locate stdx static path." >&2
-  echo "[client-demo] set IGNITE_STDX_STATIC=/path/to/cj_stdx_*_llvm/static or CANGJIE_STDX_PATH." >&2
+  echo "[client-demo] set IGNITE_STDX_STATIC=/path/to/<platform>_<arch>_cjnative/static or CANGJIE_STDX_PATH." >&2
   exit 1
 fi
 

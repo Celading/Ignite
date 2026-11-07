@@ -4,7 +4,7 @@ main() {
     let app = App(config: Config(appName: "ignite-sample-hello"))
 
     app.get("/", { ctx =>
-        _ = ctx.sendString("Hello Ignite 0.5.x")
+        _ = ctx.sendString("Hello Ignite ${IGNITE_FRAMEWORK_VERSION}")
     })
 
     app.get("/health", { ctx =>

@@ -13,7 +13,7 @@ public class Todo <: JsonEncodable {
     }
 
     public func toJsonString(): String {
-        #"{"id":${id},"title":"${escapeJson(title)}","done":${boolToJson(done)}}"#
+        "{\"id\":${id},\"title\":\"${escapeJson(title)}\",\"done\":${boolToJson(done)}}"
     }
 }
 

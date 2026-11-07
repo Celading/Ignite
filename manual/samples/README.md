@@ -15,7 +15,7 @@ Run commands from the repository root that contains `cjpm.toml`.
    - First 5-minute run
    - Minimal `GET /` + `GET /health`
 2. `manual/samples/api`
-   - Routing, JSON, CRUD, `bindJsonOr400`
+   - Routing, JSON, CRUD (query-string binding via `?title=`; `bindJsonOr400` is a framework capability, not exercised here)
 3. `manual/samples/swagger`
    - Swagger / OpenAPI
    - `InterfaceSpec`, `TestOption`, `x-ignite-test`, `kmode`
