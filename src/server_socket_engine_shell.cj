@@ -6,6 +6,7 @@ import ignite.native_tls.{
     selectNativeTlsApplicationProtocol
 }
 import ignite.transport.{NativeByteTransport, TcpSocketByteTransport}
+import jinguissl.contract.contractRandomBytes
 import jinguissl.live.{
     ContractHttpServerAcceptedTransportSession,
     ContractTls13IncrementalHandshakeStatus,
@@ -14,7 +15,6 @@ import jinguissl.live.{
     ContractTlsHttpNegotiationPolicy,
     ContractTlsRecordContentType,
     ContractTlsVersion,
-    contractRandomBytes,
     contractTlsEncodePlaintextRecord,
     contractTryTls13FinishIncrementalHttpServerHandshake,
     contractTryTls13StartIncrementalHttpServerHandshake
@@ -1399,15 +1399,28 @@ func readSocketServerEngineShellRequest(
     socket: TcpSocket,
     buf: Array<UInt8>
 ): SocketHttp11SessionRequest {
-    let session = SocketHttp11ConnectionSession()
+    var partialSession: ?SocketHttp11ConnectionSession = None
     while (true) {
         let n = socket.read(buf)
         if (n <= 0) {
             break
         }
-        session.appendHeadBytes(buf[..n])
         try {
-            if (let Some(request) <- session.tryOpenRequest()) {
+            let bytes = buf[..n]
+            let opened = match (partialSession) {
+                case Some(session) =>
+                    session.appendHeadBytes(bytes)
+                    session.tryOpenRequest()
+                case None =>
+                    let complete = tryOpenSocketHttp11CompleteRead(bytes)
+                    if (complete.isNone()) {
+                        let session = SocketHttp11ConnectionSession()
+                        session.appendHeadBytes(bytes)
+                        partialSession = Some(session)
+                    }
+                    complete
+            }
+            if (let Some(request) <- opened) {
                 return request
             }
         } catch (e: SocketHttp11HeadException) {
@@ -1990,6 +2003,10 @@ func writeSocketServerEngineShellBufferedResponse(
     )
     let writer = SocketHttp11ResponseWriterLifecycle(plan)
     let head = writer.takeHeadBytes()
+    if (let Some(wire) <- tryCoalesceSocketHttp11BufferedResponse(writer, head, responseBytes)) {
+        socket.write(wire)
+        return
+    }
     if (head.size > 0) {
         socket.write(head)
     }
@@ -2300,7 +2317,11 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
     let remoteAddress: String
     let requestHeaderFieldsValue: Array<(String, String)>
     let requestBodyBytesValue: Array<UInt8>
-    let responseHeadersValue: HashMap<String, ArrayList<String>>
+    var responseHeadersValue: ?HashMap<String, ArrayList<String>> = None
+    var firstResponseHeaderName: String = ""
+    var firstResponseHeaderValue: String = ""
+    var secondResponseHeaderName: String = ""
+    var secondResponseHeaderValue: String = ""
     let nativeWebSocketTransport: ?NativeByteTransport
     let liveResponseSocket: ?TcpSocket
     let liveResponseCloseAfterWrite: Bool
@@ -2329,7 +2350,6 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
             seed
         )
         this.requestBodyBytesValue = socketServerEngineShellCloneBytes(requestBodyBytes)
-        this.responseHeadersValue = HashMap<String, ArrayList<String>>()
         this.nativeWebSocketTransport = nativeWebSocketTransport
         this.liveResponseSocket = liveResponseSocket
         this.liveResponseCloseAfterWrite = liveResponseCloseAfterWrite
@@ -2474,9 +2494,12 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
     public override func setResponseHeader(key: String, value: String): Unit {
         validateSocketHttp11ResponseHeaderName(key)
         validateSocketHttp11ResponseHeaderValue(value)
+        let normalized = key.toAsciiLower()
+        let trimmed = value.trimAscii()
+        if (tryStoreInlineResponseHeader(normalized, trimmed, false)) { return }
         let values = ArrayList<String>()
-        values.add(value.trimAscii())
-        responseHeadersValue.add(key.toAsciiLower(), values)
+        values.add(trimmed)
+        responseHeaderStore().add(normalized, values)
     }
 
     public override func addResponseHeader(key: String, value: String): Unit {
@@ -2510,37 +2533,105 @@ class SocketServerEngineShellCurrentRequestCarrier <: CurrentRequestCarrier & We
     }
 
     public func responseHeader(name: String): ?String {
-        match (responseHeadersValue.get(name.trimAscii().toAsciiLower())) {
-            case Some(values) =>
-                if (values.size == 0) { None } else { Some(values[values.size - 1]) }
-            case None => None
+        let normalized = name.trimAscii().toAsciiLower()
+        if (let Some(headers) <- responseHeadersValue) {
+            match (headers.get(normalized)) {
+                case Some(values) =>
+                    if (values.size == 0) { None } else { Some(values[values.size - 1]) }
+                case None => None
+            }
+        } else if (firstResponseHeaderName.size != 0 && firstResponseHeaderName == normalized) {
+            Some(firstResponseHeaderValue)
+        } else if (secondResponseHeaderName.size != 0 && secondResponseHeaderName == normalized) {
+            Some(secondResponseHeaderValue)
+        } else {
+            None
         }
     }
 
     public func responseHeadersForSocket(): Array<SocketHttp11Header> {
-        let out = ArrayList<SocketHttp11Header>()
-        for ((name, values) in responseHeadersValue) {
-            let normalized = name.trimAscii().toAsciiLower()
-            if (normalized == "content-length" || normalized == "transfer-encoding" || normalized == "connection") {
-                continue
+        if (let Some(headers) <- responseHeadersValue) {
+            let out = ArrayList<SocketHttp11Header>()
+            for ((name, values) in headers) {
+                let normalized = name.trimAscii().toAsciiLower()
+                if (normalized == "content-length" || normalized == "transfer-encoding" || normalized == "connection") {
+                    continue
+                }
+                for (value in values) {
+                    out.add(SocketHttp11Header(normalized, value))
+                }
             }
-            for (value in values) {
-                out.add(SocketHttp11Header(normalized, value))
-            }
+            return out.toArray()
         }
-        out.toArray()
+        let first = includeResponseHeaderInSocketFields(firstResponseHeaderName)
+        let second = includeResponseHeaderInSocketFields(secondResponseHeaderName)
+        if (first && second) {
+            return [SocketHttp11Header(firstResponseHeaderName, firstResponseHeaderValue),
+                SocketHttp11Header(secondResponseHeaderName, secondResponseHeaderValue)]
+        }
+        if (first) { return [SocketHttp11Header(firstResponseHeaderName, firstResponseHeaderValue)] }
+        if (second) { return [SocketHttp11Header(secondResponseHeaderName, secondResponseHeaderValue)] }
+        []
+    }
+
+    func includeResponseHeaderInSocketFields(name: String): Bool {
+        name.size != 0 && name != "content-length" && name != "transfer-encoding" && name != "connection"
+    }
+
+    func tryStoreInlineResponseHeader(name: String, value: String, append: Bool): Bool {
+        if (responseHeadersValue.isSome()) { return false }
+        if (firstResponseHeaderName.size == 0 || (!append && firstResponseHeaderName == name)) {
+            firstResponseHeaderName = name
+            firstResponseHeaderValue = value
+            return true
+        }
+        if (firstResponseHeaderName == name) { return false }
+        if (secondResponseHeaderName.size == 0 || (!append && secondResponseHeaderName == name)) {
+            secondResponseHeaderName = name
+            secondResponseHeaderValue = value
+            return true
+        }
+        false
+    }
+
+    func responseHeaderStore(): HashMap<String, ArrayList<String>> {
+        if (let Some(headers) <- responseHeadersValue) {
+            return headers
+        }
+        // Keep two distinct headers in the carrier for ordinary responses.
+        // Repeated values or a third name use the general store.
+        let headers = HashMap<String, ArrayList<String>>()
+        if (firstResponseHeaderName.size != 0) {
+            let values = ArrayList<String>()
+            values.add(firstResponseHeaderValue)
+            headers.add(firstResponseHeaderName, values)
+        }
+        if (secondResponseHeaderName.size != 0) {
+            let values = ArrayList<String>()
+            values.add(secondResponseHeaderValue)
+            headers.add(secondResponseHeaderName, values)
+        }
+        responseHeadersValue = Some(headers)
+        firstResponseHeaderName = ""
+        firstResponseHeaderValue = ""
+        secondResponseHeaderName = ""
+        secondResponseHeaderValue = ""
+        headers
     }
 
     func appendResponseHeader(key: String, value: String): Unit {
         validateSocketHttp11ResponseHeaderName(key)
         validateSocketHttp11ResponseHeaderValue(value)
         let normalized = key.toAsciiLower()
-        match (responseHeadersValue.get(normalized)) {
-            case Some(values) => values.add(value.trimAscii())
+        let trimmed = value.trimAscii()
+        if (tryStoreInlineResponseHeader(normalized, trimmed, true)) { return }
+        let headers = responseHeaderStore()
+        match (headers.get(normalized)) {
+            case Some(values) => values.add(trimmed)
             case None =>
                 let values = ArrayList<String>()
-                values.add(value.trimAscii())
-                responseHeadersValue.add(normalized, values)
+                values.add(trimmed)
+                headers.add(normalized, values)
         }
     }
 
@@ -2613,18 +2704,17 @@ func buildSocketServerEngineShellRequestHeaderFields(
     request: SocketHttp11SessionRequest,
     seed: SocketHttp11DispatchSeed
 ): Array<(String, String)> {
-    let fields = ArrayList<(String, String)>()
-    for (header in request.head.headers) {
+    Array<(String, String)>(request.head.headers.size, { index =>
+        let header = request.head.headers[index]
         if (
             seed.targetForm == SocketHttp11RequestTargetForm.AbsoluteForm &&
             header.name.trimAscii().toAsciiLower() == "host"
         ) {
-            fields.add((header.name, seed.authority))
+            (header.name, seed.authority)
         } else {
-            fields.add((header.name, header.value))
+            (header.name, header.value)
         }
-    }
-    fields.toArray()
+    })
 }
 
 func socketServerEngineShellFirstRequestHeaderFieldValue(
@@ -2643,9 +2733,5 @@ func socketServerEngineShellFirstRequestHeaderFieldValue(
 func socketServerEngineShellCloneRequestHeaderFields(
     fields: Array<(String, String)>
 ): Array<(String, String)> {
-    let out = ArrayList<(String, String)>()
-    for ((name, value) in fields) {
-        out.add((name, value))
-    }
-    out.toArray()
+    fields.clone()
 }
