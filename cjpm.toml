@@ -56,7 +56,7 @@
 [dependencies]
   # Hosted dependencies keep the Git preview reproducible until matching center
   # repository versions become publicly resolver-visible.
-  jinguissl = { git = "https://gitcode.com/cinyu/jinguiSSL.git", commitId = "089dab7210bfffdbbe95c10f9756635d372439e1" }
+  jinguissl = { git = "https://gitcode.com/cinyu/jinguiSSL.git", commitId = "86086207c4ae5a8bd8a3c96f647a3400ecdb3c93" }
   seajson = { git = "https://gitcode.com/CjKu/SeaJson.git", commitId = "997259bba1fb5c2dbf2d0c52de3f67a4f4b51bc0" }
   lisi = { git = "https://gitcode.com/cinyu/lisi.git", commitId = "62b709c317c799b666f5f387070b529b51403891" }
 
