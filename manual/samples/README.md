@@ -107,6 +107,6 @@ than a public cross-framework ranking.
 
 - The sample runner builds Ignite from the current repository first unless `IGNITE_SAMPLE_SKIP_BUILD=1` is set.
 - If stdx or runtime libraries cannot be auto-detected, set:
-  - `IGNITE_STDX_STATIC=/path/to/cj_stdx_*_llvm/static`
+  - `IGNITE_STDX_STATIC=/path/to/<platform>_<arch>_cjnative/static`
   - `IGNITE_CJ_RUNTIME_LIB_DIR=/path/to/cangjie/runtime/lib/<platform>`
 - These samples are the public runnable path. Archived helper docs may describe older layouts and should not be treated as the public entrypoint.

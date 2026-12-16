@@ -19,6 +19,7 @@
 - Custom session/cache/idempotency stores require the new safety contracts. See manual/docs-md/middleware-hardening.md for migration, streaming and failure limits.
 
 - Use transport body-size metadata for cache eligibility, including H2 DATA without Content-Length; expose non-consuming Ctx.requestBodySize and bypass unknown sizes.
+- Align the cjpm.toml Linux/macOS stdx directory names from the old `*_llvm` names to the stdx 1.2.x `*_cjnative` layout and bump the pinned lisi revision; clean stdx layouts no longer need a directory alias.
 
 ### v0.8.17 `Ignite Preview`
 

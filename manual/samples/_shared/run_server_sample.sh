@@ -109,7 +109,7 @@ ensure_cangjie_env
 STDX_STATIC="$(detect_stdx_static || true)"
 if [[ -z "${STDX_STATIC}" ]]; then
   echo "[sample-runner] cannot locate stdx static path." >&2
-  echo "[sample-runner] set IGNITE_STDX_STATIC=/path/to/cj_stdx_*_llvm/static or CANGJIE_STDX_PATH." >&2
+  echo "[sample-runner] set IGNITE_STDX_STATIC=/path/to/<platform>_<arch>_cjnative/static or CANGJIE_STDX_PATH." >&2
   exit 1
 fi
 

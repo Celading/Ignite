@@ -138,7 +138,7 @@ curl -i http://127.0.0.1:18808/health
 ## 常见失败与一行修复
 
 - 找不到 `stdx` 静态库
-  处理：设置 `IGNITE_STDX_STATIC=/path/to/cj_stdx_*_llvm/static`
+  处理：设置 `IGNITE_STDX_STATIC=/path/to/<platform>_<arch>_cjnative/static`
 - 运行时库路径缺失
   处理：设置 `IGNITE_CJ_RUNTIME_LIB_DIR=/path/to/cangjie/runtime/lib/<platform>`
 - 样例脚本在错误目录执行

@@ -58,7 +58,7 @@
   # repository versions become publicly resolver-visible.
   jinguissl = { git = "https://gitcode.com/cinyu/jinguiSSL.git", commitId = "089dab7210bfffdbbe95c10f9756635d372439e1" }
   seajson = { git = "https://gitcode.com/CjKu/SeaJson.git", commitId = "997259bba1fb5c2dbf2d0c52de3f67a4f4b51bc0" }
-  lisi = { git = "https://gitcode.com/cinyu/lisi.git", commitId = "3d4e99ccc64c42b2b8858a42a5545a11bb358e6e" }
+  lisi = { git = "https://gitcode.com/cinyu/lisi.git", commitId = "199db3892968e63d45c2f4780d247ce5bf18b75e" }
 
 [target.x86_64-w64-mingw32]
   link-option = "-L${CANGJIE_STDX_PATH}/windows_x86_64_cjnative/static/stdx -lcrypt32 -lcangjie-dynamicLoader-opensslFFI"
@@ -70,19 +70,19 @@
 
 [target.aarch64-apple-darwin]
   [target.aarch64-apple-darwin.bin-dependencies]
-    path-option = ["${CANGJIE_STDX_PATH}/cj_stdx_darwin_aarch64_llvm/static/stdx"]
+    path-option = ["${CANGJIE_STDX_PATH}/darwin_aarch64_cjnative/static/stdx"]
 
 [target.x86_64-apple-darwin]
   [target.x86_64-apple-darwin.bin-dependencies]
-    path-option = ["${CANGJIE_STDX_PATH}/cj_stdx_darwin_x86_64_llvm/static/stdx"]
+    path-option = ["${CANGJIE_STDX_PATH}/darwin_x86_64_cjnative/static/stdx"]
 
 [target.x86_64-unknown-linux-gnu]
   [target.x86_64-unknown-linux-gnu.bin-dependencies]
-    path-option = ["${CANGJIE_STDX_PATH}/linux_x86_64_llvm/static/stdx"]
+    path-option = ["${CANGJIE_STDX_PATH}/linux_x86_64_cjnative/static/stdx"]
 
 [target.aarch64-unknown-linux-gnu]
   [target.aarch64-unknown-linux-gnu.bin-dependencies]
-    path-option = ["${CANGJIE_STDX_PATH}/linux_aarch64_llvm/static/stdx"]
+    path-option = ["${CANGJIE_STDX_PATH}/linux_aarch64_cjnative/static/stdx"]
 
 [target.aarch64-linux-ohos]
   compile-option = "-B \"${DEVECO_CANGJIE_HOME}/compiler/third_party/llvm/bin\" -B \"${DEVECO_CANGJIE_HOME}/musl/usr/lib/aarch64-linux-ohos\" -L \"${DEVECO_CANGJIE_HOME}/musl/usr/lib/aarch64-linux-ohos\" --sysroot \"${DEVECO_CANGJIE_HOME}/musl\""

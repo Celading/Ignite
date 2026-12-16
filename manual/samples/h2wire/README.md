@@ -134,7 +134,7 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 | `IGNITE_SAMPLE_TLS_KEY` | `testdata/tls/server-key-a.pem` | TLS 私钥路径 |
 | `IGNITE_H2_FIXTURE_MULTIPLIER` | `run.sh: 64` / `h2spec smoke: 1` | 响应体大小 = 4096 × 51B × multiplier；一致性入口避免在 listen 前生成无关的大夹具 |
 | `IGNITE_SAMPLE_WRITE_TIMEOUT_SECS` | `30` | 服务端 writeTimeout 值（秒） |
-| `IGNITE_STDX_STATIC` | 自动探测 | 指向 `cj_stdx_*_llvm/static` |
+| `IGNITE_STDX_STATIC` | 自动探测 | 指向 `<platform>_<arch>_cjnative/static` |
 | `IGNITE_CJ_RUNTIME_LIB_DIR` | 自动探测 | 指向 Cangjie 运行时动态库目录 |
 | `IGNITE_H2_TLS_GUARD_STAGES` | `precheck,cert_decode,mainline_build` | TLS guard 阶段控制；`legacy_key_decode` 仅作显式 diagnostic |
 | `IGNITE_H2_TLS_GUARD_ONLY` | `0` | 仅跑 guard，不启动服务 |

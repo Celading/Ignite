@@ -44,7 +44,7 @@
   手动指定共享 lease 根目录；默认会落在 `/tmp`
 - `IGNITE_HANDLE_FOR_TEST_STRESS_ITERATIONS`
   单独运行 `run.sh` 时控制每个 worker 的循环次数；默认 `8`
-- `IGNITE_STDX_STATIC=/path/to/cj_stdx_*_llvm/static`
+- `IGNITE_STDX_STATIC=/path/to/<platform>_<arch>_cjnative/static`
 - `IGNITE_CJ_RUNTIME_LIB_DIR=/path/to/cangjie/runtime/lib/<platform>`
 
 ## 结果边界

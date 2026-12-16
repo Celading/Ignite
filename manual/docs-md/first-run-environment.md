@@ -17,51 +17,32 @@ Linux / Windows 未在本轮实测，请勿把本文的路径细节直接套用�
 
 1. `cjc` 与 `cjpm` 在 `PATH` 上，或者先 `source "$CANGJIE_HOME/envsetup.sh"`。
 2. `CANGJIE_HOME` **必须显式可见**——样例 runner 靠它定位仓颉运行时库目录。仅把 `cjpm` 放上 `PATH` 不够。
-3. `stdx` 的目录布局必须与 `cjpm.toml` 里 pinned 的 `lisi` 一致。
+3. `CANGJIE_STDX_PATH` 下应是 stdx 1.2.x 的 `*_cjnative` 目录布局（见下一节）。
 
 第 3 条是当前最容易被卡住的地方，见下一节。
 
-## 2. 已知的 stdx 目录名不匹配
+## 2. stdx 目录名：`*_cjnative`
 
-`cjpm.toml` 固定的依赖 `lisi` 在自己的配置里声明：
-
-```
-${CANGJIE_STDX_PATH}/cj_stdx_darwin_aarch64_llvm/static/stdx
-```
-
-而仓颉 stdx `1.2.0.1` 实装的目录名是：
+`cjpm.toml` 与固定的 `lisi` 都把 Linux / macOS 的 stdx 目录声明为 stdx 1.2.x 的 `*_cjnative` 命名：
 
 ```
 ${CANGJIE_STDX_PATH}/darwin_aarch64_cjnative/static/stdx
 ```
 
-两者对不上时，`cjpm build` 会在依赖解析阶段就失败，报：
+目录对不上时，`cjpm build` 会在依赖解析阶段就失败，报：
 
 ```
-Error: can not find path '<...>/cj_stdx_darwin_aarch64_llvm/static/stdx' which is listed in
+Error: can not find path '<...>/darwin_aarch64_cjnative/static/stdx' which is listed in
        'target.aarch64-apple-darwin.bin-dependencies' field at
        ~/.cjpm/git/lisi/<sha>/cjpm.toml
 Error: cjpm build failed
 ```
 
-如果 `CANGJIE_STDX_PATH` 根本没设，路径会插值成空串，报错变成 `can not find path '/cj_stdx_...'`——这是同一个问题的两种表现。
+如果 `CANGJIE_STDX_PATH` 根本没设，路径会插值成空串，报错变成 `can not find path '/darwin_...'`——这是同一个问题的两种表现。
 
-处置（二选一）：
+处置：确认 `CANGJIE_STDX_PATH` 指向 stdx 1.2.x 解压后的平台目录，其下应包含 `<platform>_<arch>_cjnative/static/stdx`（macOS arm64 为 `darwin_aarch64_cjnative/static/stdx`，Linux x86_64 为 `linux_x86_64_cjnative/static/stdx`）。
 
-- **A. 用与 lisi 匹配的 stdx 版本**（推荐给对外用户）。这是干净解，也是发布基线该有的样子。
-- **B. 在仓库外做一层目录别名**（仅本地开发）。两个名字都指向真实的 `static/stdx`：
-
-```sh
-REAL=$CANGJIE_STDX_PATH/darwin_aarch64_cjnative/static/stdx
-SHIM=$HOME/.cache/ignite-stdx-compat/macos-arm64
-for name in darwin_aarch64_cjnative cj_stdx_darwin_aarch64_llvm; do
-  mkdir -p "$SHIM/$name/static"
-  ln -sfn "$REAL" "$SHIM/$name/static/stdx"
-done
-export CANGJIE_STDX_PATH="$SHIM"
-```
-
-**注意**：别名目录里 `stdx` 必须是符号链接，不要改成实体目录再把内容逐个链接进去。样例 runner 会用 `find` 收集静态库，实体目录会让它下钻，进而触发另一条报错：`root package 'lisi' imports package 'stdx.crypto.keys' ... not added as a dependency`。
+> 历史说明：早期 `cjpm.toml` 与 lisi 曾引用旧名 `cj_stdx_darwin_aarch64_llvm` 等 `*_llvm` 目录，需要在仓库外建目录别名绕过；该配置已在 2026-12-16 对齐为 `*_cjnative`，不再需要别名。
 
 ## 3. macOS 上的 `SDKROOT`
 
@@ -90,7 +71,7 @@ ld64.lld: error: undefined symbol: _stdx.net.tls:TlsServerConfig.ti
 ld64.lld: error: undefined symbol: __CN13stdx.net.http13ServerBuilder18maxRequestBodySizeHl
 ```
 
-样例 runner 的探测顺序是：`IGNITE_STDX_STATIC` → `CANGJIE_STDX_PATH`。当 `CANGJIE_STDX_PATH` 指向第 2 节那种别名目录时，探测能命中链接名（`cj_stdx_*_llvm`），但收集静态库可能拿不到东西。此时显式指定真实目录即可：
+样例 runner 的探测顺序是：`IGNITE_STDX_STATIC` → `CANGJIE_STDX_PATH`。当 `CANGJIE_STDX_PATH` 指向别名或符号链接目录时，探测可能命中链接名却收集不到静态库。此时显式指定真实目录即可：
 
 ```sh
 export IGNITE_STDX_STATIC=$CANGJIE_HOME_STDX/darwin_aarch64_cjnative/static
@@ -100,7 +81,7 @@ export IGNITE_STDX_STATIC=$CANGJIE_HOME_STDX/darwin_aarch64_cjnative/static
 
 ```sh
 export CANGJIE_HOME=/path/to/cangjie-sdk/<ver>/macos-arm64/cangjie
-export CANGJIE_STDX_PATH=/path/to/cangjie-stdx/<ver>/macos-arm64   # 需与 pinned lisi 匹配，见第 2 节
+export CANGJIE_STDX_PATH=/path/to/cangjie-stdx/<ver>/macos-arm64   # stdx 1.2.x 布局，见第 2 节
 export IGNITE_STDX_STATIC=/path/to/cangjie-stdx/<ver>/macos-arm64/darwin_aarch64_cjnative/static
 export SDKROOT=$(xcrun --show-sdk-path)
 
@@ -118,8 +99,7 @@ curl -i http://127.0.0.1:18808/
 |---|---|---|
 | `cannot locate Cangjie runtime lib dir` | `CANGJIE_HOME` | 设 `CANGJIE_HOME`，或设 `IGNITE_CJ_RUNTIME_LIB_DIR` |
 | `can not find path '/cj_stdx_...'` | `CANGJIE_STDX_PATH` 未设 | 设 `CANGJIE_STDX_PATH` |
-| `can not find path '<...>/cj_stdx_*_llvm/static/stdx'` | stdx 目录名与 lisi 不匹配 | 见第 2 节 |
-| `root package 'lisi' imports package 'stdx.crypto.keys'` | 别名目录被做成了实体目录 | 改成符号链接（见第 2 节注意事项） |
+| `can not find path '<...>/darwin_*_cjnative/static/stdx'` | `CANGJIE_STDX_PATH` 未指向 stdx 1.2.x 的 `*_cjnative` 布局 | 见第 2 节 |
 | `ld64.lld: error: library not found for -lSystem` | macOS 上缺 `SDKROOT` | `export SDKROOT=$(xcrun --show-sdk-path)` |
 | `undefined symbol: _stdx.net...` | 样例链接期没有 stdx 静态库 | 设 `IGNITE_STDX_STATIC` |
 | `cannot locate stdx static path` | 探测两个来源都没命中 | 设 `IGNITE_STDX_STATIC` 或 `CANGJIE_STDX_PATH` |

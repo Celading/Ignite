@@ -19,6 +19,7 @@
 - 自定义会话/缓存/幂等存储有新的安全契约；迁移与流式/失败边界见 manual/docs-md/middleware-hardening.md。
 
 - 缓存资格使用传输层 body 大小，拒绝无 Content-Length 的 H2 DATA 与未知大小；Ctx 提供不消费流的 requestBodySize 元数据接口。
+- 将 cjpm.toml 的 Linux / macOS stdx 目录名从旧 `*_llvm` 对齐为 stdx 1.2.x 的 `*_cjnative` 布局，并同步 lisi 固定提交；干净 stdx 目录下不再需要目录别名。
 
 ### v0.8.17 `Ignite Preview`
 

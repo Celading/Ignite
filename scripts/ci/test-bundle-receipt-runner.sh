@@ -59,8 +59,8 @@ case "${action}" in
     [[ -d "${dependency_path}/src" ]]
     grep -Fq "[target.${IGNITE_BUNDLE_MOCK_TARGET:-aarch64-apple-darwin}]" cjpm.toml
     if [[ "${IGNITE_BUNDLE_MOCK_TARGET:-aarch64-apple-darwin}" == "x86_64-unknown-linux-gnu" ]]; then
-      grep -Fq '${CANGJIE_STDX_PATH}/linux_x86_64_llvm/static/stdx' cjpm.toml
-      ! grep -Fq 'cj_stdx_darwin_aarch64_llvm' cjpm.toml
+      grep -Fq '${CANGJIE_STDX_PATH}/linux_x86_64_cjnative/static/stdx' cjpm.toml
+      ! grep -Fq 'darwin_aarch64_cjnative' cjpm.toml
     fi
     for required in \
       server_engine_legacy_closeout_diagnostics.cj \
@@ -151,8 +151,8 @@ IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
 grep -q '^platform_id=linux-x86_64$' "${LINUX_SUCCESS_DIR}/result.txt"
 grep -q '^target=x86_64-unknown-linux-gnu$' "${LINUX_SUCCESS_DIR}/result.txt"
 grep -Fq '[target.x86_64-unknown-linux-gnu]' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
-grep -Fq '${CANGJIE_STDX_PATH}/linux_x86_64_llvm/static/stdx' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
-! grep -Fq 'cj_stdx_darwin_aarch64_llvm' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
+grep -Fq '${CANGJIE_STDX_PATH}/linux_x86_64_cjnative/static/stdx' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
+! grep -Fq 'darwin_aarch64_cjnative' "${LINUX_SUCCESS_DIR}/work/consumer/cjpm.toml"
 
 MOCK_OPENSSL_LIB="${SELFTEST_ROOT}/openssl-lib"
 mkdir "${MOCK_OPENSSL_LIB}"
