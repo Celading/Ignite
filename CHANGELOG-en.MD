@@ -20,6 +20,7 @@
 
 - Use transport body-size metadata for cache eligibility, including H2 DATA without Content-Length; expose non-consuming Ctx.requestBodySize and bypass unknown sizes.
 - Align the cjpm.toml Linux/macOS stdx directory names from the old `*_llvm` names to the stdx 1.2.x `*_cjnative` layout and bump the pinned lisi revision; clean stdx layouts no longer need a directory alias.
+- Bump the pinned lisi revision: `lisi.net.TlsTool` now wraps the raw DER in `RawPemPrivateKey`, bypassing the `GeneralPrivateKey.decodeFromPem` -> `GeneralPrivateKey.describe` SIGABRT on stdx 1.2.0.1.
 
 ### v0.8.17 `Ignite Preview`
 
