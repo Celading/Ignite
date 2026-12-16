@@ -27,7 +27,7 @@ ignite/
 
 当前公开矩阵按实际证据分级。`cjpm.toml` 声明 target 只表示项目知道
 如何描述该目标，不自动证明构建、测试、打包、安装或设备认证。IG0900
-当前已验证支持范围仅包含 macOS arm64；其余 target 保留为实验面。
+当前已验证支持范围包含 macOS arm64，以及 Cangjie 1.1.3 / stdx 1.1.3.1 下的 Windows 10 x64；其余 target 继续按各行证据分级。
 
 | 系统 / 平台 | 架构 / target | 当前证据 | 边界 |
 |:---|:---|:---:|:---|
@@ -36,7 +36,7 @@ ignite/
 | Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 发布基线已构建；IG0900 未验证 | 精确 1.1.3 回放止于宿主容量，target 保留为实验，不构成当前支持承诺 |
 | Linux | aarch64 / `aarch64-unknown-linux-gnu` | IG0900 未列入已验证范围 | target 保留为实验；当前主机缺对应 stdx/runtime 资产 |
 | EulerOS | Taishan / x86_64 | IG0900 未列入已验证范围 | GNU/Linux target 复用不等于发行版认证 |
-| Windows | x86_64 / `x86_64-w64-mingw32` | IG0900 未列入已验证范围 | target 保留为实验；缺原生 build/test 与包消费证据 |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Windows 10 原生验证通过 | Cangjie 1.1.3 / stdx 1.1.3.1；1764 项全量测试及独立库文件消费者构建通过；不涵盖 Windows 11、ARM、安装包或无运行时应用认证 |
 | OpenHarmony | aarch64 / `aarch64-linux-ohos` | IG0900 未列入已验证范围 | target 保留为实验；缺 OHOS SDK/sysroot、原生证据和下游应用所有者 |
 | OpenHarmony | x86_64 | 当前不支持 | 未声明 target，也无当前通过声明 |
 | HarmonyOS | arm64 应用集成 | IG0900 未列入已验证范围 | Ignite 是库；没有 HAP/HSP/HAR 下游应用、签名、安装或启动证据 |

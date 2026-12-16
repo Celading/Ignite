@@ -181,7 +181,7 @@ native H2 preview 已经具备：
 - streamed response lease、完整消费归池和提前关闭取消/淘汰
 - 显式同源 cleartext multiplex session、精确长度和 unknown-length one-pass request stream
 - Native TLS H2 ingress、response streaming 与 graceful drain 切片
-- IG0800 HQ-0843 checkpoint 的 h2spec complete profile 历史结果为
+- 历史 h2spec complete profile 结果为
   `145 passed / 1 skipped / 0 failed`；IG0900 当前重放以版本化 Tier 3
   入口的独立证据为准
 

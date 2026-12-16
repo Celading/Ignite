@@ -117,13 +117,13 @@ class CachedRequestBodyReplayInputStream <: InputStream & Resource {
 public class Ctx {
     let _currentRequestCarrier: CurrentRequestCarrier
     let _app: App
-    var _params: HashMap<String, String> = HashMap<String, String>()
-    var _responseHeaders: HashMap<String, String> = HashMap<String, String>()
+    var _params: HashMap<String, String>
+    var _responseHeaders: ?HashMap<String, String> = None
     let _responseHeaderEntries = ArrayList<(String, String)>()
-    var _locals: HashMap<String, String> = HashMap<String, String>()
-    var _localValues: HashMap<String, Any> = HashMap<String, Any>()
+    var _locals: ?HashMap<String, String> = None
+    var _localValues: ?HashMap<String, Any> = None
     var _route: ?Route = None
-    var _handlers: ArrayList<Handler> = ArrayList<Handler>()
+    var _handlers: ArrayList<Handler>
     var _handlerIndex: Int64 = -1
     var _responded: Bool = false
     var _statusCode: UInt16 = 200
@@ -140,6 +140,20 @@ public class Ctx {
     public init(currentRequestCarrier: CurrentRequestCarrier, app: App) {
         this._currentRequestCarrier = currentRequestCarrier
         this._app = app
+        this._params = HashMap<String, String>()
+        this._handlers = ArrayList<Handler>()
+    }
+
+    init(
+        currentRequestCarrier: CurrentRequestCarrier,
+        app: App,
+        params: HashMap<String, String>,
+        handlers: ArrayList<Handler>
+    ) {
+        this._currentRequestCarrier = currentRequestCarrier
+        this._app = app
+        this._params = params
+        this._handlers = handlers
     }
 
     // ── Request accessors ──
@@ -300,7 +314,7 @@ public class Ctx {
     }
 
     public func cookies(name: String): ?String {
-        match (_locals.get("__ignite_cookie_dec_${name}")) {
+        match (getLocal("__ignite_cookie_dec_${name}")) {
             case Some(v) => return Some(v)
             case None => ()
         }
@@ -1040,16 +1054,43 @@ public class Ctx {
     // ── Locals (per-request storage) ──
 
     public func getLocal(key: String): ?String {
-        _locals.get(key)
+        match (_locals) {
+            case Some(values) => values.get(key)
+            case None => None
+        }
+    }
+
+    func localTextStore(): HashMap<String, String> {
+        match (_locals) {
+            case Some(values) => values
+            case None =>
+                let values = HashMap<String, String>()
+                _locals = Some(values)
+                values
+        }
+    }
+
+    func localValueStore(): HashMap<String, Any> {
+        match (_localValues) {
+            case Some(values) => values
+            case None =>
+                let values = HashMap<String, Any>()
+                _localValues = Some(values)
+                values
+        }
     }
 
     public func setLocal(key: String, value: String): Unit {
-        _locals.add(key, value)
-        _localValues.add(key, value)
+        localTextStore().add(key, value)
+        localValueStore().add(key, value)
     }
 
     public func getLocalValue<T>(key: String): ?T where T <: Any {
-        match (_localValues.get(key)) {
+        let stored: ?Any = match (_localValues) {
+            case Some(values) => values.get(key)
+            case None => None
+        }
+        match (stored) {
             case Some(value) =>
                 match (value) {
                     case typed: T => Some(typed)
@@ -1060,10 +1101,13 @@ public class Ctx {
     }
 
     public func setLocalValue<T>(key: String, value: T): Unit where T <: Any {
-        _localValues.add(key, value)
+        localValueStore().add(key, value)
         match (value) {
-            case text: String => _locals.add(key, text)
-            case _ => let _ = _locals.remove(key)
+            case text: String => localTextStore().add(key, text)
+            case _ =>
+                if (let Some(values) <- _locals) {
+                    let _ = values.remove(key)
+                }
         }
     }
 
@@ -1164,7 +1208,17 @@ public class Ctx {
     }
 
     public func responseHeader(key: String): ?String {
-        _responseHeaders.get(key.trimAscii().toAsciiLower())
+        let normalized = key.trimAscii().toAsciiLower()
+        if (let Some(index) <- _responseHeaders) {
+            return index.get(normalized)
+        }
+        var i = _responseHeaderEntries.size - 1
+        while (i >= 0) {
+            let entry = _responseHeaderEntries[i]
+            if (entry[0] == normalized) { return Some(entry[1]) }
+            i -= 1
+        }
+        None
     }
 
     /// Snapshot of application response headers, preserving repeated values.
@@ -1173,7 +1227,17 @@ public class Ctx {
     }
 
     func rememberResponseHeader(key: String, value: String): Unit {
-        _responseHeaders.add(key.trimAscii().toAsciiLower(), value)
+        if (let Some(index) <- _responseHeaders) {
+            index.add(key, value)
+        } else if (_responseHeaderEntries.size > 8) {
+            // Small responses already have an ordered header list. Build the
+            // lookup index only when scanning that list would exceed eight entries.
+            let index = HashMap<String, String>()
+            for ((name, stored) in _responseHeaderEntries) {
+                index.add(name, stored)
+            }
+            _responseHeaders = Some(index)
+        }
     }
 
     func setResponseHeaderTracked(key: String, value: String): Unit {
@@ -1186,13 +1250,14 @@ public class Ctx {
             index -= 1
         }
         _responseHeaderEntries.add((normalized, value))
-        rememberResponseHeader(key, value)
+        rememberResponseHeader(normalized, value)
         _currentRequestCarrier.setResponseHeader(key, value)
     }
 
     func addResponseHeaderTracked(key: String, value: String): Unit {
-        _responseHeaderEntries.add((key.trimAscii().toAsciiLower(), value))
-        rememberResponseHeader(key, value)
+        let normalized = key.trimAscii().toAsciiLower()
+        _responseHeaderEntries.add((normalized, value))
+        rememberResponseHeader(normalized, value)
         _currentRequestCarrier.addResponseHeader(key, value)
     }
 
@@ -1280,18 +1345,18 @@ public class Ctx {
     }
 
     func tryEncryptCookieValue(name: String, value: String): String {
-        let enabled = _locals.get("__ignite_cookie_enc_enabled") ?? "0"
+        let enabled = getLocal("__ignite_cookie_enc_enabled") ?? "0"
         if (enabled != "1") {
             return value
         }
-        let exceptCsv = _locals.get("__ignite_cookie_enc_except") ?? ""
+        let exceptCsv = getLocal("__ignite_cookie_enc_except") ?? ""
         if (cookieNameInCsv(name, exceptCsv)) {
             return value
         }
-        let keyHex = _locals.get("__ignite_cookie_enc_key_hex") ?? ""
-        let keyId = _locals.get("__ignite_cookie_enc_kid") ?? "k1"
-        let alg = _locals.get("__ignite_cookie_enc_alg") ?? "AES-256-GCM"
-        let providerText = _locals.get("__ignite_cookie_enc_provider") ?? "jinguiSSL"
+        let keyHex = getLocal("__ignite_cookie_enc_key_hex") ?? ""
+        let keyId = getLocal("__ignite_cookie_enc_kid") ?? "k1"
+        let alg = getLocal("__ignite_cookie_enc_alg") ?? "AES-256-GCM"
+        let providerText = getLocal("__ignite_cookie_enc_provider") ?? "jinguiSSL"
         if (keyHex.size == 0) {
             throw security.SecurityException(
                 security.SecurityErrorCode.KeyNotFound,

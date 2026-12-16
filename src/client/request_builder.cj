@@ -4,7 +4,7 @@ import stdx.net.http.{Client, HttpRequestBuilder}
 import std.collection.{ArrayList, HashMap}
 import std.convert.*
 import std.random.Random
-import std.time.{DateTime, DateTimeFormat, MonoTime}
+import std.time.{DateTime, MonoTime}
 import std.io.InputStream
 import ignite.api2
 import ignite.security as security
@@ -1568,7 +1568,10 @@ func parseRetryAfterValueMsAt(raw: String, maxDelayMs: Int64, nowEpochMs: Int64)
         return 0
     }
     try {
-        let retryAtMs = DateTime.parse(value, DateTimeFormat.RFC1123)
+        // A numeric UTC offset avoids platform-dependent GMT zone lookup.
+        let retryAtMs = DateTime.parse(
+            value.replace(" GMT", " +00:00"), "www, dd MMM yyyy HH:mm:ss OO"
+        )
             .toUnixTimeStamp()
             .toMilliseconds()
         if (retryAtMs <= nowEpochMs) {

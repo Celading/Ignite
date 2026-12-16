@@ -451,6 +451,12 @@ public class Router {
     }
 
     func normalizePath(path: String): String {
+        // Canonical paths already have the required slash shape; preserve
+        // their string instead of rebuilding it one rune at a time.
+        if (path.startsWith("/") && !path.contains("//") &&
+            (config.strictRouting || path.size == 1 || !path.endsWith("/"))) {
+            return path
+        }
         var p = path
         if (p.size == 0) { return "/" }
         let runes = p.toRuneArray()
@@ -492,30 +498,8 @@ public class Router {
     }
 
     func splitPath(path: String): ArrayList<String> {
-        let segments = ArrayList<String>()
-        let chars = path.toRuneArray()
-        var current = ""
-        var i: Int64 = 0
-        if (chars.size > 0 && chars[0] == r'/') {
-            i = 1
-        }
-        while (i < chars.size) {
-            if (chars[i] == r'/') {
-                if (current.size > 0) {
-                    segments.add(current)
-                    current = ""
-                }
-                while (i + 1 < chars.size && chars[i + 1] == r'/') {
-                    i += 1
-                }
-            } else {
-                current += chars[i].toString()
-            }
-            i += 1
-        }
-        if (current.size > 0) {
-            segments.add(current)
-        }
+        // Split complete UTF-8 segments without rebuilding individual runes.
+        let segments = ArrayList<String>(path.split("/", removeEmpty: true))
         if (config.strictRouting && path.size > 1 && path.endsWith("/")) {
             // A terminal empty static segment distinguishes /route/ from /route.
             segments.add("")

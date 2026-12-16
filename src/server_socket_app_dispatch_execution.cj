@@ -5,9 +5,7 @@ func prepareCurrentCarrierDispatchContext(
     currentRequestCarrier: CurrentRequestCarrier,
     plan: AppDispatchPlan
 ): ?Ctx {
-    let ctx = Ctx(currentRequestCarrier, app)
-    ctx.setParams(plan.params)
-    ctx.setHandlers(plan.handlers)
+    let ctx = Ctx(currentRequestCarrier, app, plan.params, plan.handlers)
 
     if (plan.matched()) {
         if (let Some(route) <- plan.route) {

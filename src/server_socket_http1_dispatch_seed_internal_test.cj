@@ -3,6 +3,27 @@ package ignite
 @Test
 public class SocketHttp11DispatchSeedInternalTestSuite {
     @TestCase
+    public func testCarrierHeaderSnapshotsOwnStorageAndPreserveDuplicateOrder(): Unit {
+        for (target in ["/health", "http://target.example:9443/health"]) {
+            let request = openSocketHttp11DispatchSeedTestRequest(
+                "GET " + target + " HTTP/1.1\r\nHost: origin.example\r\nX-Dup: one\r\nX-Dup: two\r\n\r\n"
+            )
+            let seed = buildSocketHttp11DispatchSeed(request)
+            let carrier = SocketServerEngineShellCurrentRequestCarrier(request, seed, "127.0.0.1", [])
+            let expectedHost = if (target.startsWith("http")) { "target.example:9443" } else { "origin.example" }
+            let first = carrier.requestHeaderFields()
+            @Assert(first.size, 3)
+            request.head.headers[0] = SocketHttp11Header("host", "changed-source.example")
+            first[0] = ("host", "changed-snapshot.example")
+            first[1] = ("x-dup", "changed")
+            @Assert(carrier.requestHeaderValue("HOST") ?? "", expectedHost)
+            @Assert(joinSocketDispatchHeaderValues(carrier.requestHeaderFields(), "X-DUP"), "one,two")
+            @Assert(firstSocketDispatchHeaderValue(carrier.requestHeaderFields(), "host") ?? "", expectedHost)
+        }
+        @Assert(socketServerEngineShellCloneRequestHeaderFields([]).size, 0)
+    }
+
+    @TestCase
     public func testBuildDispatchSeedFromOriginFormAndResolvePlan(): Unit {
         let app = App()
         app.get("/users/:id", { ctx =>

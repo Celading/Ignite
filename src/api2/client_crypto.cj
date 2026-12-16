@@ -1,13 +1,12 @@
 package ignite.api2
 
 import ignite.binary.{base64UrlEncode, base64UrlDecode, cloneBytes}
-import jinguissl.live.{
-    ContractAeadAlgorithm,
+import jinguissl.contract.{
     ContractErrorCode,
     ContractException,
-    contractDecryptEnvelopeJsonCompatV1UInt8,
-    contractEncryptEnvelopeJsonV1UInt8,
-    contractRandomUInt8Bytes
+    contractAesGcmDecrypt,
+    contractAesGcmEncrypt,
+    contractRandomBytes
 }
 import std.collection.{HashMap, ArrayList}
 
@@ -188,7 +187,7 @@ class jinguiSSLClientCryptoProvider <: ClientCryptoProvider {
             throw ClientCryptoException(BadEnvelope, "random size must be > 0")
         }
         try {
-            contractRandomUInt8Bytes(size)
+            contractRandomBytes(size)
         } catch (e: ContractException) {
             throw mapContractCryptoError(e)
         }
@@ -201,18 +200,12 @@ class jinguiSSLClientCryptoProvider <: ClientCryptoProvider {
     ): (Array<UInt8>, Array<UInt8>, Array<UInt8>) {
         requireAes256Key(key)
         try {
-            let envelopeJson = contractEncryptEnvelopeJsonV1UInt8(
-                ContractAeadAlgorithm.Aes256Gcm,
-                "ignite-provider",
-                key,
-                plaintext,
-                aad: aad
-            )
-            (
-                decodeEnvelopeSegmentOrThrow(extractStringField(envelopeJson, "nonce")),
-                decodeEnvelopeSegmentOrThrow(extractStringField(envelopeJson, "ciphertext")),
-                decodeEnvelopeSegmentOrThrow(extractStringField(envelopeJson, "tag"))
-            )
+            if (plaintext.size == 0) {
+                throw ClientCryptoException(BadEnvelope, "plaintext must not be empty")
+            }
+            let nonce = contractRandomBytes(12)
+            let sealed = contractAesGcmEncrypt(key, nonce, plaintext, aad: aad)
+            (nonce, sealed.ciphertext, sealed.tag)
         } catch (e: ContractException) {
             throw mapContractCryptoError(e)
         }
@@ -226,22 +219,11 @@ class jinguiSSLClientCryptoProvider <: ClientCryptoProvider {
         aad: Array<UInt8>
     ): Array<UInt8> {
         requireAes256Key(key)
-        let keyRing = HashMap<String, Array<UInt8>>()
-        keyRing.add("ignite-provider", cloneBytes(key))
-        let envelopeJson = EnvelopeV1(
-            1,
-            "AES-256-GCM",
-            "ignite-provider",
-            base64UrlEncode(nonce),
-            base64UrlEncode(ciphertext),
-            base64UrlEncode(tag)
-        ).toJsonString()
+        if (nonce.size == 0 || ciphertext.size == 0 || tag.size == 0) {
+            throw ClientCryptoException(BadEnvelope, "envelope fields must not be empty")
+        }
         try {
-            contractDecryptEnvelopeJsonCompatV1UInt8(
-                envelopeJson,
-                keyRing,
-                aadOverride: Some(cloneBytes(aad))
-            )
+            contractAesGcmDecrypt(key, nonce, ciphertext, tag, aad: aad)
         } catch (e: ContractException) {
             throw mapContractCryptoError(e)
         }

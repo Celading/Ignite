@@ -881,7 +881,8 @@ public class App {
                 try {
                     if (let Some(event) <- waitForInprocStartupObserve(this, port)) {
                         if (event.phase == "failed") {
-                            if (event.failureCode == "ADDRESS_IN_USE") {
+                            if (event.failureCode == "ADDRESS_IN_USE" ||
+                                event.failureCode == "PERMISSION_DENIED") {
                                 continue
                             }
                             throw Exception(
@@ -1610,7 +1611,7 @@ func resolveInprocTestPortLeaseRoot(rootOverride: String): String {
             return trimmed
         }
     }
-    "/tmp/ignite_handle_for_test_port_leases"
+    getTempDirectory().join("ignite_handle_for_test_port_leases").toString()
 }
 
 func tryClaimCrossProcessInprocTestPortLease(

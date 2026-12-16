@@ -2,7 +2,8 @@ package ignite.tests
 
 import std.collection.HashMap
 import ignite.api2
-import jinguissl.live.contractDecryptEnvelopeJsonCompatV1UInt8
+import jinguissl.contract.{contractAesGcmDecrypt, contractAesGcmEncrypt}
+import ignite.binary.{base64UrlDecode, base64UrlEncode}
 
 @Test
 public class ClientCryptoTestSuite {
@@ -106,14 +107,51 @@ public class ClientCryptoTestSuite {
     public func testJinguiContractDirectlyOpensIgniteProducedEnvelope(): Unit {
         let cfg = buildConfig(api2.ClientCryptoProviderKind.jinguiSSL)
         let envelope = api2.encryptJsonToEnvelopeV1(cfg, "contract-open", aadText: "route")
-        let ring = HashMap<String, Array<UInt8>>()
-        ring.add("k1", "0123456789abcdef0123456789abcdef".toArray())
-        let plain = contractDecryptEnvelopeJsonCompatV1UInt8(
-            envelope,
-            ring,
-            aadOverride: Some("route".toArray())
+        let fields = api2.EnvelopeV1.parse(envelope)
+        let plain = contractAesGcmDecrypt(
+            "0123456789abcdef0123456789abcdef".toArray(),
+            base64UrlDecode(fields.nonce),
+            base64UrlDecode(fields.ct),
+            base64UrlDecode(fields.tag),
+            aad: "route".toArray()
         )
         @Assert(String.fromUtf8(plain), "contract-open")
+    }
+
+    @TestCase
+    public func testContractProducedLegacyFieldEnvelopeRemainsReadable(): Unit {
+        let key = "0123456789abcdef0123456789abcdef".toArray()
+        let nonce = Array<UInt8>(12, repeat: 7)
+        let sealed = contractAesGcmEncrypt(key, nonce, "bridge-open".toArray(), aad: "route".toArray())
+        let envelope = "{\"ver\":1,\"alg\":\"AES-256-GCM\",\"kid\":\"k1\",\"nonce\":\"" +
+            base64UrlEncode(nonce) + "\",\"ciphertext\":\"" + base64UrlEncode(sealed.ciphertext) +
+            "\",\"tag\":\"" + base64UrlEncode(sealed.tag) + "\"}"
+        let cfg = buildConfig(api2.ClientCryptoProviderKind.jinguiSSL)
+        @Assert(api2.decryptEnvelopeV1ToJson(cfg, envelope, aadText: "route"), "bridge-open")
+        try {
+            let _ = api2.decryptEnvelopeV1ToJson(cfg, envelope, aadText: "wrong-route")
+            @Fail("AAD mismatch must fail")
+        } catch (e: api2.ClientCryptoException) {
+            @Assert(e.code, api2.ClientCryptoErrorCode.DecryptFailed)
+        }
+    }
+
+    @TestCase
+    public func testMainContractProviderPreservesEmptyPayloadRejection(): Unit {
+        let provider = api2.clientCryptoProvider(api2.ClientCryptoProviderKind.jinguiSSL)
+        let key = Array<UInt8>(32, repeat: 0)
+        try {
+            let _ = provider.aeadEncrypt(key, [], [])
+            @Fail("empty envelope plaintext must remain rejected")
+        } catch (e: api2.ClientCryptoException) {
+            @Assert(e.code, api2.ClientCryptoErrorCode.BadEnvelope)
+        }
+        try {
+            let _ = provider.aeadDecrypt(key, [], [UInt8(1)], Array<UInt8>(16, repeat: 0), [])
+            @Fail("empty envelope nonce must remain rejected")
+        } catch (e: api2.ClientCryptoException) {
+            @Assert(e.code, api2.ClientCryptoErrorCode.BadEnvelope)
+        }
     }
 
     @TestCase

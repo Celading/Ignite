@@ -2,7 +2,6 @@ package ignite.tests
 
 import ignite.*
 import ignite.client.*
-import std.time.DateTime
 
 @Test
 public class ClientResponseRecoveryAcceptanceTestSuite {
@@ -372,9 +371,7 @@ func waitForClientRecoveryAcceptanceReady(client: RestClient, url: String): Unit
 }
 
 func chooseClientRecoveryAcceptancePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 56000 + ((nowMs + offset) % 3000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }
 
 func assertRetainedSuccessSnapshot(

@@ -1,5 +1,6 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.client.RestClient
 import ignite.middleware.*
@@ -8,7 +9,6 @@ import std.env.{getVariable, removeVariable, setVariable}
 import std.fs.{Directory, exists, File, OpenMode, removeIfExists}
 import std.io.InputStream
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class ProxyMiddlewareTestSuite {
@@ -90,7 +90,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareStreamsLargeUploadAndPreservesQuery(): Unit {
         let upstreamPort = choosePort(1801)
         let proxyPort = choosePort(1807)
-        let fixturePath = "/tmp/ignite_proxy_upload_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_upload_fixture.txt").toString()
         let payload = buildLargeAsciiPayload() + buildLargeAsciiPayload()
 
         let upstream = App(config: Config(bodyLimit: 8 * 1024 * 1024))
@@ -150,7 +150,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRelaysLargeFileResponseAndHeaders(): Unit {
         let upstreamPort = choosePort(1813)
         let proxyPort = choosePort(1819)
-        let fixturePath = "/tmp/ignite_proxy_response_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_response_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -361,7 +361,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRelaysKnownLengthResponseWithoutChunkedOnHttp11Wire(): Unit {
         let upstreamPort = choosePort(1814)
         let proxyPort = choosePort(1815)
-        let fixturePath = "/tmp/ignite_proxy_response_wire_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_response_wire_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -604,7 +604,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareBuffersUnknownLengthUploadToFileWhenRequested(): Unit {
         let upstreamPort = choosePort(1823)
         let proxyPort = choosePort(1829)
-        let fixturePath = "/tmp/ignite_proxy_chunked_upload_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_chunked_upload_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
 
         let upstream = App(config: Config(bodyLimit: 8 * 1024 * 1024))
@@ -663,7 +663,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareCreatesConfiguredTempDirAndCleansConcurrentBufferedUploads(): Unit {
         let upstreamPort = choosePort(1830)
         let proxyPort = choosePort(1836)
-        let tempRoot = "/tmp/ignite_proxy_buffered_upload_dir_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_buffered_upload_dir_${proxyPort}").toString()
         let tempDir = tempRoot + "/nested/body"
         let payload = buildLargeAsciiPayload()
 
@@ -739,7 +739,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareUsesTmpdirEnvForExplicitBufferedUnknownLengthUpload(): Unit {
         let upstreamPort = choosePort(1832)
         let proxyPort = choosePort(1833)
-        let tempRoot = "/tmp/ignite_proxy_tmpdir_env_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_tmpdir_env_${proxyPort}").toString()
         let tempDir = tempRoot + "/env-body"
         let payload = buildLargeAsciiPayload()
         let envSnapshot = snapshotProxyTempEnv()
@@ -797,8 +797,8 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewarePrefersExplicitTempDirOverEnvDefault(): Unit {
         let upstreamPort = choosePort(1834)
         let proxyPort = choosePort(1835)
-        let envRoot = "/tmp/ignite_proxy_env_dir_${proxyPort}"
-        let explicitRoot = "/tmp/ignite_proxy_explicit_dir_${proxyPort}"
+        let envRoot = getTempDirectory().join("ignite_proxy_env_dir_${proxyPort}").toString()
+        let explicitRoot = getTempDirectory().join("ignite_proxy_explicit_dir_${proxyPort}").toString()
         let envDir = envRoot + "/env-body"
         let explicitDir = explicitRoot + "/explicit-body"
         let payload = buildLargeAsciiPayload()
@@ -861,7 +861,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRejectsBufferedUnknownLengthUploadOverLimit(): Unit {
         let upstreamPort = choosePort(1831)
         let proxyPort = choosePort(1837)
-        let fixturePath = "/tmp/ignite_proxy_chunked_upload_over_limit.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_chunked_upload_over_limit.txt").toString()
         let payload = buildLargeAsciiPayload()
         let hits = ArrayList<String>()
 
@@ -921,7 +921,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareStreamsUnknownLengthUploadForHttpsTargetByDefault(): Unit {
         let upstreamPort = choosePort(1844)
         let proxyPort = choosePort(1845)
-        let tempRoot = "/tmp/ignite_proxy_https_unknown_length_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_https_unknown_length_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildLargeAsciiPayload()
 
@@ -967,7 +967,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRejectsHttpsUnknownLengthUploadWhenBufferedTempFileExceedsLimit(): Unit {
         let upstreamPort = choosePort(1846)
         let proxyPort = choosePort(1850)
-        let tempRoot = "/tmp/ignite_proxy_https_unknown_length_limit_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_https_unknown_length_limit_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildLargeAsciiPayload()
 
@@ -1033,7 +1033,8 @@ public class ProxyMiddlewareTestSuite {
         try {
             let resp = sendRequestWithRetry(
                 "GET",
-                "http://127.0.0.1:${proxyPort}/proxy/missing-upstream"
+                "http://127.0.0.1:${proxyPort}/proxy/missing-upstream",
+                readTimeout: Duration.second * 5
             )
             @Assert(resp.status, UInt16(502))
             @Assert(contains(resp.bodyText, "Bad Gateway:"), true)
@@ -1085,10 +1086,11 @@ public class ProxyMiddlewareTestSuite {
         method: String,
         url: String,
         body!: String = "",
-        headers!: Array<(String, String)> = []
+        headers!: Array<(String, String)> = [],
+        readTimeout!: Duration = Duration.second * 2
     ): ProxyResponseSnapshot {
         let client = RestClient(
-            readTimeout: Duration.second * 2,
+            readTimeout: readTimeout,
             writeTimeout: Duration.second * 2,
             poolSize: 2
         )
@@ -1343,9 +1345,7 @@ public class ProxyMiddlewareTestSuite {
     }
 
     func choosePort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 43000 + ((nowMs + offset) % 10000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func snapshotProxyTempEnv(): ProxyTempEnvSnapshot {

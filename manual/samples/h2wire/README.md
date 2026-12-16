@@ -141,7 +141,7 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 | `IGNITE_H2SPEC_BIN` | `h2spec` | h2spec 二进制路径 |
 | `IGNITE_H2SPEC_PROFILE` | `generic` | `generic` 或无 selector 的 `complete` |
 | `IGNITE_H2SPEC_SPECS` | `generic` | h2spec 要跑的 case 列表 |
-| `IGNITE_H2SPEC_OUTPUT_DIR` | 独立 `/private/tmp` 目录 | server、raw log 与 JUnit 证据目录，拒绝复用 |
+| `IGNITE_H2SPEC_OUTPUT_DIR` | 独立临时目录 | server、raw log 与 JUnit 证据目录，拒绝复用 |
 | `IGNITE_H2SPEC_SKIP_GUARD` | `0` | 跳过 guard 直接起服务 |
 | `IGNITE_H2SPEC_HOST` | `localhost` | h2spec SNI/目标地址；样例仍 bind `127.0.0.1` |
 | `IGNITE_H2SPEC_PORT` | `18444` | h2spec 目标端口 |

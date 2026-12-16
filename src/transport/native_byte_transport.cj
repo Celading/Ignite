@@ -1,6 +1,7 @@
 package ignite.transport
 
 import std.net.TcpSocket
+import std.time.MonoTime
 
 /// Minimal byte transport shared by native HTTP clients.
 ///
@@ -50,3 +51,32 @@ public class TcpSocketByteTransport <: NativeByteTransport & NativeReadTimeoutCo
         socket.readTimeout = value
     }
 }
+
+/// Bounded terminal read drain after the protocol has written its final frame.
+/// Does not close the caller-owned socket or change its lasting timeout policy.
+/// Windows can reset a connection with unread input and discard the final frame.
+@When[os == "Windows"]
+public func settleNativeTcpTerminalWrite(socket: TcpSocket): Unit {
+    if (socket.isClosed()) { return }
+    let original = socket.readTimeout
+    let deadline = MonoTime.now() + Duration.millisecond * 100
+    let buffer = Array<UInt8>(4096, repeat: 0)
+    var remaining: Int64 = 65536
+    try {
+        while (remaining > 0 && MonoTime.now() < deadline) {
+            socket.readTimeout = Some(deadline - MonoTime.now())
+            let count = socket.read(buffer)
+            if (count <= 0) { break }
+            remaining -= count
+        }
+    } catch (_: Exception) {
+        // Timeout, peer close, and reset all terminate this best-effort drain.
+    } finally {
+        try {
+            if (!socket.isClosed()) { socket.readTimeout = original }
+        } catch (_: Exception) {}
+    }
+}
+
+@When[os != "Windows"]
+public func settleNativeTcpTerminalWrite(socket: TcpSocket): Unit {}

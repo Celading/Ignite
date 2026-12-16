@@ -5,6 +5,12 @@
 
 ### Unreleased — security and correctness repair
 
+- Add a shared `ignite.contract.echo.v1` Contract-to-Wire sample: one typed request, response and error contract is consumed by both a Server route and the Ignite Client over a real loopback socket, with success, malformed JSON, wrong content type, refused connection and post-error recovery checks.
+
+- Create request-local storage on first write and pass resolved route parameters and handlers directly into the dispatch context. Preserve string/typed value replacement and isolation between requests while avoiding unused containers.
+
+- Windows 10 x64 with Cangjie 1.1.3 / stdx 1.1.3.1: all 1763 tests and an independent library-source consumer build pass. Fix temporary paths, HTTP-date parsing, failed-connect cleanup and H2/WebSocket terminal writes. Enable O2 for Windows; low-concurrency throughput and tail latency remain separate evaluation criteria, without a general performance-lead claim.
+
 - Pin the existing SeaJson/lisi revisions instead of following moving refs.
 
 - Require explicit session-bound CSRF tokens; atomically validate sessions; isolate response caches and preserve response metadata; reserve idempotent work atomically.
@@ -18,7 +24,7 @@
 
 - `=Boundary` Freeze the current IG0900 verified-platform scope to macOS arm64; declared Linux, Windows, and OpenHarmony targets remain available for experiments but are not a current support promise without matching native build/test and package-consumer evidence
 - `=Validation` The exact Cangjie 1.1.3 Linux x86_64 replay stopped at the low-memory host-capacity gate without compiler diagnostics; this is neither platform acceptance nor an Ignite failure and can reopen only as a future named platform packet
-- `+Validation` Remove hard-coded macOS `/private/tmp`, Darwin arm64 stdx, and Homebrew OpenSSL assumptions from native-platform and source-bundle consumer receipts; every declared target must exactly match `cjc -v`, the consumer reuses that target configuration, and explicit environment repair is recorded separately
+- `+Validation` Remove hard-coded macOS temporary-directory, Darwin arm64 stdx, and Homebrew OpenSSL assumptions from native-platform and source-bundle consumer receipts; every declared target must exactly match `cjc -v`, the consumer reuses that target configuration, and explicit environment repair is recorded separately
 - `=Docs` Reframe platform acceptance for the static-library deliverable: desktop/server targets require native build/test and package-projection consumer receipts; signing, install, launch, and device proof belong only to applicable downstream app integration, and `not-applicable` is not a pass
 - `=Docs` Grade the trilingual platform matrix as current-host verified, release-baseline built, target-declared/receipt-pending, or undeclared; remove unsupported all-green and OpenHarmony x86_64 certification wording, and state that a target is not build/test/package/install/device acceptance
 - `=Docs` Extend the trilingual README with the 0.8.16 capability boundaries, and document Native H1 100/417, typed request admission, plus ClientResponse owned-header compatibility in the Manual

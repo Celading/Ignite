@@ -4046,7 +4046,8 @@ public class ServerEngineAbstractionTestSuite {
                     )
                 ],
                 socketBackedResponseWindowUpdatePollReadChunkSize: 64,
-                socketBackedResponseWindowUpdatePollMaxReadAttempts: 1
+                // Decode the complete invalid frame before asserting rejection.
+                socketBackedResponseWindowUpdatePollMaxReadAttempts: 4
             )
         app.serverEngine(engine)
 
@@ -4212,7 +4213,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
         @Assert(
@@ -4630,7 +4632,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
         @Assert(
@@ -4670,6 +4673,8 @@ public class ServerEngineAbstractionTestSuite {
                     )
                 ],
                 enableSocketBackedResponseWindowUpdatePoller: true,
+                // TCP may deliver the two encrypted fragments in separate reads.
+                socketBackedResponseWindowUpdatePollMaxReadAttempts: 4,
                 socketBackedResponseWindowUpdateFrames: [
                     buildServerEngineAbstractionTestH2WindowUpdateFrame(
                         0,
@@ -4699,6 +4704,7 @@ public class ServerEngineAbstractionTestSuite {
                 "hq0704-socket-window-update-stall"
             )
 
+        @Assert(engine.turnRejectMessage, "")
         @Assert(engine.turnReadyStatus, "READY")
         @Assert(engine.turnResponseStatus, UInt16(223))
         @Assert(engine.turnCustomHeader, "hq0704-socket-poller")
@@ -4960,6 +4966,8 @@ public class ServerEngineAbstractionTestSuite {
                 responseInitialStreamSendBudget: Some(3),
                 enableResponseWindowUpdatePoller: false,
                 enableSocketBackedResponseWindowUpdatePoller: true,
+                // TCP may deliver the two encrypted fragments in separate reads.
+                socketBackedResponseWindowUpdatePollMaxReadAttempts: 4,
                 socketBackedResponseWindowUpdateFrames: [
                     buildServerEngineAbstractionTestH2WindowUpdateFrame(
                         143,
@@ -4989,6 +4997,7 @@ public class ServerEngineAbstractionTestSuite {
                 "hq0705-socket-stream-window-update-stall"
             )
 
+        @Assert(engine.turnRejectMessage, "")
         @Assert(engine.turnReadyStatus, "READY")
         @Assert(engine.turnResponseStatus, UInt16(224))
         @Assert(engine.turnCustomHeader, "hq0705-socket-stream")
@@ -5115,7 +5124,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
         @Assert(
@@ -7832,7 +7842,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
     }
@@ -7881,7 +7892,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
     }
@@ -7930,7 +7942,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
     }
@@ -7979,7 +7992,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
     }
@@ -8028,7 +8042,8 @@ public class ServerEngineAbstractionTestSuite {
         @Assert(
             clientError == "" ||
                 contains(clientError, "Connection reset") ||
-                contains(clientError, "Broken pipe"),
+                contains(clientError, "Broken pipe") ||
+                contains(clientError, "10054:"),
             true
         )
     }

@@ -3,7 +3,6 @@ package ignite.tests
 import ignite.*
 import ignite.client.*
 import std.collection.ArrayList
-import std.time.DateTime
 
 @Test
 public class ClientTlsTransportTestSuite {
@@ -97,9 +96,7 @@ public class ClientTlsTransportTestSuite {
     }
 
     func choosePort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 46000 + ((nowMs + offset) % 6000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func contains(text: String, target: String): Bool {

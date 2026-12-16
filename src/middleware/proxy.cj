@@ -238,7 +238,65 @@ func adaptStdxProxyResponse(resp: HttpResponse): ProxyResponseView {
             fields.add((name, value))
         }
     }
-    ProxyResponseView(resp.status, fields.toArray(), resp.body, resp.bodySize)
+    var framed = resp.bodySize.isSome()
+    for ((name, value) in fields) {
+        if (name.toAsciiLower() == "transfer-encoding") {
+            for (token in value.split(",")) {
+                if (token.trimAscii().toAsciiLower() == "chunked") {
+                    framed = true
+                }
+            }
+        }
+    }
+    let body = StdxProxyResponseBodyStream(resp.body, resp.bodySize, !framed)
+    ProxyResponseView(resp.status, fields.toArray(), body, resp.bodySize)
+}
+
+// stdx returns a framed HTTP/1 connection to its pool at body completion.
+// Closing that raw body afterwards can close the next borrower's connection.
+class StdxProxyResponseBodyStream <: InputStream & Resource {
+    let source: InputStream
+    let expectedBytes: ?Int64
+    let closeAfterEof: Bool
+    var consumed: Int64 = 0
+    var complete: Bool
+    var closed = false
+
+    init(source: InputStream, expectedBytes: ?Int64, closeAfterEof: Bool) {
+        this.source = source
+        this.expectedBytes = expectedBytes
+        this.closeAfterEof = closeAfterEof
+        this.complete = expectedBytes == Some(0)
+    }
+
+    public override func read(buffer: Array<Byte>): Int64 {
+        if (closed || complete || buffer.size == 0) { return 0 }
+        try {
+            let count = source.read(buffer)
+            consumed += count
+            match (expectedBytes) {
+                case Some(size) => complete = consumed >= size
+                case None => complete = count == 0
+            }
+            count
+        } catch (e: Exception) {
+            try { close() } catch (_: Exception) {}
+            throw e
+        }
+    }
+
+    public func close(): Unit {
+        if (closed) { return }
+        closed = true
+        if (!complete || closeAfterEof) {
+            match (source) {
+                case resource: Resource => resource.close()
+                case _ => ()
+            }
+        }
+    }
+
+    public func isClosed(): Bool { closed }
 }
 
 public func proxyMiddleware(config: ProxyConfig): Handler {

@@ -1,7 +1,6 @@
 package ignite.tests
 
 import std.collection.ArrayList
-import std.time.MonoTime
 import ignite.client.*
 
 @Test
@@ -59,7 +58,6 @@ public class ClientFaultBaselineTestSuite {
     public func testConcurrentFailureBaselineWithSpawnWorkers(): Unit {
         let workerCount: Int64 = 6
         let requestsPerWorker: Int64 = 20
-        let start = MonoTime.now()
 
         let futures = ArrayList<Future<Int64>>()
         for (worker in 0..workerCount) {
@@ -73,13 +71,12 @@ public class ClientFaultBaselineTestSuite {
             totalFailures += f.get()
         }
 
-        let elapsedMs = (MonoTime.now() - start).toMilliseconds()
         @Assert(totalFailures, workerCount * requestsPerWorker)
-        @Assert(elapsedMs < 10000, true)
     }
 }
 
 func runFaultWorker(workerId: Int64, loops: Int64): Int64 {
+    let observed = ArrayList<ClientObserveSnapshot>()
     let client = RestClient(
         readTimeout: Duration.second * 1,
         writeTimeout: Duration.second * 1,
@@ -91,6 +88,7 @@ func runFaultWorker(workerId: Int64, loops: Int64): Int64 {
             )
         )
 
+    client.onObserve({ snapshot => observed.add(snapshot) })
     var failures: Int64 = 0
     var i: Int64 = 0
     while (i < loops) {
@@ -112,6 +110,13 @@ func runFaultWorker(workerId: Int64, loops: Int64): Int64 {
         }
 
         i += 1
+    }
+    client.close()
+    // Each worker must settle every request once without hidden retries.
+    @Assert(observed.size, loops)
+    for (snapshot in observed) {
+        @Assert(snapshot.retryCount, Int64(0))
+        @Assert(snapshot.outcome, "error")
     }
     failures
 }

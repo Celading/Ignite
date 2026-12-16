@@ -1,5 +1,6 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.client.RestClient
 import ignite.middleware.*
@@ -8,7 +9,6 @@ import std.collection.{ArrayList, HashMap}
 import std.fs.{File, OpenMode, removeIfExists}
 import std.io.InputStream
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 import stdx.compress.zlib.{CompressLevel, DecompressInputStream, WrapType}
 
 @Test
@@ -773,7 +773,7 @@ public class CompressMiddlewareTestSuite {
     @TestCase
     public func testCompressMiddlewareClosesTerminalIdentityFallbacksOverRealHttp(): Unit {
         let trustedBody = "trusted-precompressed-response"
-        let trustedPath = "/tmp/ignite_hq0876_ap7_trusted_precompressed.gz"
+        let trustedPath = getTempDirectory().join("ignite_hq0876_ap7_trusted_precompressed.gz").toString()
         let trustedFile = File(trustedPath, OpenMode.Write)
         trustedFile.write(compressResponsePayload(trustedBody.toArray(), CompressionFormat.Gzip))
         trustedFile.close()
@@ -1819,9 +1819,7 @@ public class CompressMiddlewareTestSuite {
     }
 
     func choosePort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 39000 + ((nowMs + offset) % 10000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func contains(text: String, target: String): Bool {

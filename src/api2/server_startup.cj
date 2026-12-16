@@ -87,6 +87,8 @@ public func classifyServerStartupErrorCode(message: String): ServerStartupErrorC
         lower.contains("permission denied") ||
         lower.contains("operation not permitted") ||
         lower.contains("eacces") ||
+        lower.contains("failed to bind 10013:") ||
+        lower.contains("forbidden by its access permissions") ||
         trimmed.contains("权限不足") ||
         trimmed.contains("拒绝访问")
     ) {

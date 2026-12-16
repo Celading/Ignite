@@ -26,6 +26,14 @@ public class ServerStartupFailureSnapshotTestSuite {
     }
 
     @TestCase
+    public func testWindowsReservedPortPermissionSnapshot(): Unit {
+        let snapshot = api2.serverStartupFailureSnapshot(
+            "Failed to bind 10013: An attempt was made to access a socket in a way forbidden by its access permissions."
+        )
+        @Assert(snapshot.listenErrorCode, "PERMISSION_DENIED")
+    }
+
+    @TestCase
     public func testAddressUnavailableSnapshot(): Unit {
         let snapshot = api2.serverStartupFailureSnapshot("bind failed: cannot assign requested address")
 

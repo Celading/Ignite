@@ -1,5 +1,6 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
@@ -61,7 +62,7 @@ public class RequestBodyStreamLimitContractTestSuite {
 
     @TestCase
     public func testHandleRequestMapsSaveBodyToFileOverflowTo413AndRemovesPartialFile(): Unit {
-        let fixturePath = "/tmp/ignite_request_body_stream_limit_overflow.txt"
+        let fixturePath = getTempDirectory().join("ignite_request_body_stream_limit_overflow.txt").toString()
         if (exists(fixturePath)) {
             removeIfExists(fixturePath)
         }

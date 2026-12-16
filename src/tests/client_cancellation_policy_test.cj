@@ -57,7 +57,13 @@ public class ClientCancellationPolicyTestSuite {
             sleep(Duration.millisecond * 50)
             token.cancel()
         }
-        let client = cancellationNativeH1Client().useRetry(config)
+        let client = RestClient(
+            readTimeout: Duration.millisecond * 20,
+            writeTimeout: Duration.second,
+            poolSize: 1
+        ).allowExperimentalTransport()
+            .preferTransportBackend("ignite-native-h1-client")
+            .useRetry(config)
         let started = MonoTime.now()
         try {
             try {

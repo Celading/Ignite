@@ -128,6 +128,40 @@ public class RouteSurfaceRegressionTestSuite {
         @Assert(contains(resp.body, #""count":7"#), true)
     }
 
+    @TestCase
+    public func testLocalTypeReplacementAndRequestIsolation(): Unit {
+        let app = App()
+        app.use({ ctx =>
+            if (ctx.getLocal("value").isSome() || ctx.getLocalValue<Int64>("value").isSome()) {
+                throw Exception("locals leaked between requests")
+            }
+            ctx.setLocalValue("typed-first", Int64(9))
+            if (ctx.getLocal("typed-first").isSome()) { throw Exception("typed value appeared as text") }
+            ctx.setLocal("value", "initial")
+            ctx.next()
+        })
+        app.get("/replace/:id", { ctx =>
+            if ((ctx.getLocalValue<String>("value") ?? "") != "initial") { throw Exception("string mirror missing") }
+            ctx.setLocalValue("value", Int64(42))
+            if (ctx.getLocal("value").isSome() || ctx.getLocalValue<String>("value").isSome()) {
+                throw Exception("stale string mirror after type replacement")
+            }
+            if ((ctx.getLocalValue<Int64>("value") ?? Int64(-1)) != 42) { throw Exception("typed replacement missing") }
+            ctx.setLocalValue("value", "final")
+            if (ctx.getLocalValue<Int64>("value").isSome()) { throw Exception("stale typed value") }
+            if ((ctx.getLocal("value") ?? "") != "final") { throw Exception("text replacement missing") }
+            ctx.setLocal("typed-first", "restored")
+            if ((ctx.getLocalValue<String>("typed-first") ?? "") != "restored") { throw Exception("legacy setter failed to replace typed value") }
+            let _ = ctx.sendString(ctx.params("id") + ":" + (ctx.getLocal("value") ?? "missing"))
+        })
+        let first = app.handleForTest("GET", "/replace/first")
+        let second = app.handleForTest("GET", "/replace/second")
+        @Assert(first.status, 200)
+        @Assert(first.body, "first:final")
+        @Assert(second.status, 200)
+        @Assert(second.body, "second:final")
+    }
+
     func joinSteps(steps: ArrayList<String>): String {
         var out = ""
         var first = true

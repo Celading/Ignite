@@ -1,5 +1,6 @@
 package ignite
 
+import std.env.getTempDirectory
 import std.fs.{exists, removeIfExists}
 
 @Test
@@ -39,7 +40,7 @@ public class InprocTestPortInternalTestSuite {
 
     @TestCase
     public func testClaimInprocTestPortsSkipExistingCrossProcessLease(): Unit {
-        let leaseRoot = "/tmp/ignite_inproc_port_internal_skip_existing"
+        let leaseRoot = getTempDirectory().join("ignite_inproc_port_internal_skip_existing").toString()
         _ = removeIfExists(leaseRoot, recursive: true)
 
         let blocked = previewInprocTestPortCandidates("GET", "/lease-aware", 0, count: 1)[0]
@@ -58,7 +59,7 @@ public class InprocTestPortInternalTestSuite {
 
     @TestCase
     public func testReleaseClaimedInprocTestPortsRemovesCrossProcessLeaseDirs(): Unit {
-        let leaseRoot = "/tmp/ignite_inproc_port_internal_release_cleanup"
+        let leaseRoot = getTempDirectory().join("ignite_inproc_port_internal_release_cleanup").toString()
         _ = removeIfExists(leaseRoot, recursive: true)
 
         let ports = claimInprocTestPortsForPlannerNonce("POST", "/lease-release", 1, leaseRoot: leaseRoot)

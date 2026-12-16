@@ -1,7 +1,7 @@
 package ignite
 
 import jinguissl.contract.{HashAlgorithm, contractHash}
-import ignite.transport.NativeByteTransport
+import ignite.transport.{NativeByteTransport, TcpSocketByteTransport, settleNativeTcpTerminalWrite}
 import std.collection.ArrayList
 import std.sync.Mutex
 
@@ -192,7 +192,12 @@ class NativeWebSocketConnection {
                 shouldClose = true
             }
         }
-        if (shouldClose && !transport.isClosed()) { transport.close() }
+        if (shouldClose && !transport.isClosed()) {
+            if (let Some(tcp) <- (transport as TcpSocketByteTransport)) {
+                settleNativeTcpTerminalWrite(tcp.socket)
+            }
+            transport.close()
+        }
     }
 
     func writeText(text: String): Unit {
@@ -234,7 +239,12 @@ class NativeWebSocketConnection {
                 shouldClose = true
             }
         }
-        if (shouldClose && !transport.isClosed()) { transport.close() }
+        if (shouldClose && !transport.isClosed()) {
+            if (let Some(tcp) <- (transport as TcpSocketByteTransport)) {
+                settleNativeTcpTerminalWrite(tcp.socket)
+            }
+            transport.close()
+        }
     }
 
     func writeFrame(opcode: Int64, payload: Array<UInt8>): Unit {

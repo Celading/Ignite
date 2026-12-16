@@ -7,7 +7,7 @@ import std.collection.ArrayList
 import std.env.{removeVariable, setVariable}
 import std.fs.{File, exists}
 import std.io.InputStream
-import std.net.{IPSocketAddress, TcpServerSocket, TcpSocket}
+import std.net.{IPSocketAddress, TcpServerSocket, TcpSocket, SocketException}
 import std.sync.AtomicInt64
 import stdx.net.http.HttpHeaders
 import stdx.encoding.json.stream.JsonWriter as StdxJsonWriter
@@ -9446,7 +9446,11 @@ func readAcceptedTransportResponseSocketSinkWire(
     let out = ArrayList<UInt8>()
     let buf = Array<UInt8>(4096, repeat: 0)
     while (true) {
-        let n = socket.read(buf)
+        let n = try { socket.read(buf) } catch (e: SocketException) {
+            // The fixture may end with a TCP reset; callers still validate all frame bytes.
+            if (e.message.contains("10054:")) { break }
+            throw e
+        }
         if (n <= 0) {
             break
         }

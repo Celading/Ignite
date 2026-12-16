@@ -1,11 +1,11 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.fs.{Directory, exists, removeIfExists}
 import std.net.{IPSocketAddress, TcpSocket}
-import std.time.DateTime
 import stdx.net.tls.TlsClientConfig
 
 @Test
@@ -14,7 +14,7 @@ public class ProxyTransportAcceptanceTestSuite {
     public func testHttpsUnknownLengthUploadExplicitlyFallsBackToTempFileBuffering(): Unit {
         let upstreamPort = chooseProxyAcceptancePort(441)
         let proxyPort = chooseProxyAcceptancePort(445)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_https_unknown_length_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_https_unknown_length_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
 
@@ -63,7 +63,7 @@ public class ProxyTransportAcceptanceTestSuite {
     public func testHttpsUnknownLengthUploadRejectsBufferedOverLimit(): Unit {
         let upstreamPort = chooseProxyAcceptancePort(446)
         let proxyPort = chooseProxyAcceptancePort(449)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_https_unknown_length_limit_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_https_unknown_length_limit_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
         let maxBufferedBodyBytes = payload.size / 2
@@ -118,7 +118,7 @@ public class ProxyTransportAcceptanceTestSuite {
         //   is a transport-level 502 (connection refused), NOT the old boundary error.
         let upstreamPort = chooseProxyAcceptancePort(461)
         let proxyPort = chooseProxyAcceptancePort(465)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_tls_seam_bypass_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_tls_seam_bypass_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
 
@@ -182,7 +182,7 @@ public class ProxyTransportAcceptanceTestSuite {
         // This is the control — it must pass to prove the active-seam test
         // above is a genuinely different failure mode.
         let proxyPort = chooseProxyAcceptancePort(475)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_old_missing_tls_boundary_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_old_missing_tls_boundary_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
 
@@ -455,9 +455,7 @@ func proxyAcceptanceContains(text: String, target: String): Bool {
 }
 
 func chooseProxyAcceptancePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 60000 + ((nowMs + offset) % 4000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }
 
 func shutdownProxyAcceptanceApp(app: App, future: Future<Unit>): Unit {

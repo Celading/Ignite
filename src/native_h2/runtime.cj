@@ -1134,6 +1134,9 @@ func nativeH2ServeTransportConnection(
             stream.close()
         }
         socket.updateReadTimeout(originalReadTimeout)
+        if (let Some(tcp) <- (socket as NativeH2TcpTransport)) {
+            tcp.settleTerminalWrite()
+        }
     }
 }
 

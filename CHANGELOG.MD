@@ -5,6 +5,12 @@
 
 ### Unreleased — 安全与正确性集中修复
 
+- 新增共享 `ignite.contract.echo.v1` Contract-to-Wire 示例：同一组类型化请求／响应／错误契约由 Server route 与 Ignite Client 共用，并在真实 loopback socket 上验证成功、畸形 JSON、错误 content type、连接失败和错误后恢复。
+
+- 请求局部存储在首次写入时创建；分发上下文直接接收路由参数和处理链，减少先创建后替换的空容器。保留字符串／类型化局部值覆盖语义与逐请求隔离。
+
+- Windows 10 x64 / Cangjie 1.1.3 / stdx 1.1.3.1：原生全量 1763 项及独立库文件消费者构建通过；修复临时路径、HTTP 日期解析、连接失败清理和 H2/WebSocket 终止写入处理。Windows 构建启用 O2；低并发吞吐与尾延迟仍需分别评估，不宣称全面性能领先。
+
 - 固定 SeaJson/lisi 的现有提交，使 hosted 依赖图不再跟随移动分支。
 
 - CSRF 显式 token/会话绑定、Session 原子有效期校验和身份轮换、缓存隔离与响应快照、幂等原子占位与冲突处理。
@@ -18,7 +24,7 @@
 
 - `=边界` IG0900 当前已验证平台范围冻结为 macOS arm64；Linux、Windows、OpenHarmony 等已声明 target 继续作为实验入口保留，但在取得匹配的原生 build/test 与包消费证据前不构成当前支持承诺
 - `=验证` Linux x86_64 精确 Cangjie 1.1.3 回放止于低内存宿主容量门，未产生编译诊断；该回执既不算平台通过，也不算 Ignite 失败，后续只在新平台工作包中重开
-- `+验证` 原生平台与源码包消费者回执不再写死 macOS `/private/tmp`、Darwin arm64 stdx 或 Homebrew OpenSSL；任一已声明 target 必须与 `cjc -v` 完全一致，消费者复用该 target 配置，显式环境修复会单独记入回执
+- `+验证` 原生平台与源码包消费者回执不再写死 macOS 临时目录、Darwin arm64 stdx 或 Homebrew OpenSSL；任一已声明 target 必须与 `cjc -v` 完全一致，消费者复用该 target 配置，显式环境修复会单独记入回执
 - `=文档` 平台验收按静态库交付重新裁决：桌面/服务器目标要求原生 build/test 与包投影消费回执；签名、安装、启动和设备回执只属于确实适用的下游应用集成，`not-applicable` 不计为通过
 - `=文档` 三语平台矩阵改为按本机验证、发布基线、target 已声明/待回执和未声明分级；移除无当前证据的统一绿色状态与 OpenHarmony x86_64 认证说法，并明确 target 不等于 build/test/package/install/device 通过
 - `=文档` 三语 README 补齐 0.8.16 能力边界，Manual 新增 Native H1 100/417、typed request admission 与 ClientResponse 自有响应头兼容说明

@@ -4,7 +4,6 @@ import ignite.*
 import ignite.client.*
 import ignite.api2
 import std.collection.{ArrayList, HashMap}
-import std.time.DateTime
 
 @Test
 public class ClientTransportSelectionTestSuite {
@@ -300,9 +299,7 @@ public class ClientTransportSelectionTestSuite {
     }
 
     func choosePort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 52000 + ((nowMs + offset) % 4000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func containsSelectionText(text: String, target: String): Bool {

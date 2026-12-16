@@ -456,8 +456,9 @@ public func buildSocketHttp11ResponseWritePlan(
 }
 
 func normalizeSocketHttp11ResponseHeaders(headers: Array<SocketHttp11Header>): Array<SocketHttp11Header> {
-    let out = ArrayList<SocketHttp11Header>()
-    for (header in headers) {
+    let out = Array<SocketHttp11Header>(headers.size, repeat: SocketHttp11Header("", ""))
+    for (i in 0..headers.size) {
+        let header = headers[i]
         validateSocketHttp11ResponseHeaderName(header.name)
         validateSocketHttp11ResponseHeaderValue(header.value)
         let name = header.name.toAsciiLower()
@@ -467,9 +468,9 @@ func normalizeSocketHttp11ResponseHeaders(headers: Array<SocketHttp11Header>): A
                 "socket HTTP/1.1 response writer owns content-length/transfer-encoding/connection headers"
             )
         }
-        out.add(SocketHttp11Header(name, header.value.trimAscii()))
+        out[i] = SocketHttp11Header(name, header.value.trimAscii())
     }
-    out.toArray()
+    out
 }
 
 func validateSocketHttp11ResponseHeaderName(name: String): Unit {
@@ -559,19 +560,24 @@ func buildSocketHttp11PlannedResponseHeaders(
     declaredBodyBytes: Int64,
     closeAfterWrite: Bool
 ): Array<SocketHttp11Header> {
-    let out = ArrayList<SocketHttp11Header>()
-    for (header in userHeaders) {
-        out.add(SocketHttp11Header(header.name, header.value))
+    let contentLength = framing == SocketHttp11ResponseHeaderFraming.ContentLength
+    let chunked = framing == SocketHttp11ResponseHeaderFraming.Chunked
+    let framingFields: Int64 = if (contentLength || chunked) { 1 } else { 0 }
+    let closeFields: Int64 = if (closeAfterWrite) { 1 } else { 0 }
+    let out = Array<SocketHttp11Header>(userHeaders.size + framingFields + closeFields,
+        repeat: SocketHttp11Header("", ""))
+    for (i in 0..userHeaders.size) {
+        out[i] = userHeaders[i]
     }
-    if (framing == SocketHttp11ResponseHeaderFraming.ContentLength) {
-        out.add(SocketHttp11Header("content-length", declaredBodyBytes.toString()))
-    } else if (framing == SocketHttp11ResponseHeaderFraming.Chunked) {
-        out.add(SocketHttp11Header("transfer-encoding", "chunked"))
+    if (contentLength) {
+        out[userHeaders.size] = SocketHttp11Header("content-length", declaredBodyBytes.toString())
+    } else if (chunked) {
+        out[userHeaders.size] = SocketHttp11Header("transfer-encoding", "chunked")
     }
     if (closeAfterWrite) {
-        out.add(SocketHttp11Header("connection", "close"))
+        out[userHeaders.size + framingFields] = SocketHttp11Header("connection", "close")
     }
-    out.toArray()
+    out
 }
 
 func serializeSocketHttp11ResponseHead(
@@ -580,22 +586,63 @@ func serializeSocketHttp11ResponseHead(
     reasonPhrase: String,
     headers: Array<SocketHttp11Header>
 ): Array<UInt8> {
-    let out = ArrayList<UInt8>()
-    appendSocketHttp11WriterText(out, version)
-    out.add(UInt8(32))
-    appendSocketHttp11WriterStatusCode(out, statusCode)
-    out.add(UInt8(32))
-    appendSocketHttp11WriterText(out, reasonPhrase)
-    appendSocketHttp11WriterCrlf(out)
+    let out = Array<UInt8>(socketHttp11ResponseHeadBytesSize(version, reasonPhrase, headers), repeat: UInt8(0))
+    var index: Int64 = 0
+    index = writeSocketHttp11WriterText(out, index, version)
+    out[index] = UInt8(32)
+    index += 1
+    index = writeSocketHttp11WriterStatusCode(out, index, statusCode)
+    out[index] = UInt8(32)
+    index += 1
+    index = writeSocketHttp11WriterText(out, index, reasonPhrase)
+    index = writeSocketHttp11WriterCrlf(out, index)
     for (header in headers) {
-        appendSocketHttp11WriterText(out, header.name)
-        out.add(UInt8(58))
-        out.add(UInt8(32))
-        appendSocketHttp11WriterText(out, header.value)
-        appendSocketHttp11WriterCrlf(out)
+        index = writeSocketHttp11WriterText(out, index, header.name)
+        out[index] = UInt8(58)
+        index += 1
+        out[index] = UInt8(32)
+        index += 1
+        index = writeSocketHttp11WriterText(out, index, header.value)
+        index = writeSocketHttp11WriterCrlf(out, index)
     }
-    appendSocketHttp11WriterCrlf(out)
-    out.toArray()
+    writeSocketHttp11WriterCrlf(out, index)
+    out
+}
+
+func socketHttp11ResponseHeadBytesSize(
+    version: String,
+    reasonPhrase: String,
+    headers: Array<SocketHttp11Header>
+): Int64 {
+    var size = version.size + 1 + 3 + 1 + reasonPhrase.size + 2 + 2
+    for (header in headers) {
+        size += header.name.size + 2 + header.value.size + 2
+    }
+    size
+}
+
+func writeSocketHttp11WriterText(out: Array<UInt8>, index: Int64, text: String): Int64 {
+    var cursor = index
+    var i: Int64 = 0
+    while (i < text.size) {
+        out[cursor] = text[i]
+        cursor += 1
+        i += 1
+    }
+    cursor
+}
+
+func writeSocketHttp11WriterCrlf(out: Array<UInt8>, index: Int64): Int64 {
+    out[index] = UInt8(13)
+    out[index + 1] = UInt8(10)
+    index + 2
+}
+
+func writeSocketHttp11WriterStatusCode(out: Array<UInt8>, index: Int64, statusCode: Int64): Int64 {
+    out[index] = UInt8(statusCode / 100 + 48)
+    out[index + 1] = UInt8((statusCode / 10) % 10 + 48)
+    out[index + 2] = UInt8(statusCode % 10 + 48)
+    index + 3
 }
 
 func appendSocketHttp11WriterText(out: ArrayList<UInt8>, text: String): Unit {

@@ -1,6 +1,7 @@
 package ignite.native_h2
 
 import std.net.TcpSocket
+import ignite.transport.settleNativeTcpTerminalWrite
 
 /// Duplex byte transport required by the native H2 connection runtime.
 ///
@@ -19,6 +20,10 @@ public class NativeH2TcpTransport <: NativeH2DuplexTransport {
 
     public init(socket: TcpSocket) {
         this.socket = socket
+    }
+
+    func settleTerminalWrite(): Unit {
+        settleNativeTcpTerminalWrite(socket)
     }
 
     public override func read(outBuf: Array<UInt8>): Int64 {

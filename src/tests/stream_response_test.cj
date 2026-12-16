@@ -4,7 +4,6 @@ import ignite.*
 import std.collection.{ArrayList, HashMap}
 import std.io.InputStream
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class StreamResponseTestSuite {
@@ -527,9 +526,7 @@ func indexOfStreamRune(text: String, target: Rune): Int64 {
 }
 
 func chooseStreamTestPort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 44000 + ((nowMs + offset) % 8000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }
 
 func shutdownStreamTestApp(app: App, future: Future<Unit>): Unit {

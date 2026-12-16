@@ -1,17 +1,17 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.middleware.*
 import std.collection.{ArrayList, HashMap}
 import std.fs.{exists, Directory, File, OpenMode}
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class FileDownloadAndRestfulTestSuite {
     @TestCase
     public func testStaticMiddlewareNegotiatesPrecompressedBrotliAndFallsBackForRange(): Unit {
-        let root = "/tmp/ignite_precompressed_static"
+        let root = getTempDirectory().join("ignite_precompressed_static").toString()
         if (!exists(root)) {
             Directory.create(root, recursive: true)
         }
@@ -64,7 +64,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testAppStaticAndSpaSharePrecompressedSelection(): Unit {
-        let root = "/tmp/ignite_precompressed_app_static"
+        let root = getTempDirectory().join("ignite_precompressed_app_static").toString()
         if (!exists(root)) {
             Directory.create(root, recursive: true)
         }
@@ -145,7 +145,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testLargeFileDownloadAndRangeStreamAcrossChunks(): Unit {
-        let fixturePath = "/tmp/ignite_streaming_download_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_streaming_download_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -188,7 +188,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testDownloadWrapperRecordsIoDriverDownloadEventInLocals(): Unit {
-        let fixturePath = "/tmp/ignite_download_wrapper_iodriver_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_download_wrapper_iodriver_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -213,7 +213,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSendFileRecordsIoDriverDownloadEventInLocals(): Unit {
-        let fixturePath = "/tmp/ignite_file_iodriver_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_file_iodriver_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -244,7 +244,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSendFileRangeRecordsIoDriverRangeDownloadDecisionInLocals(): Unit {
-        let fixturePath = "/tmp/ignite_range_iodriver_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_range_iodriver_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -280,7 +280,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testLargeFileDownloadAndRangeOverRealHttpKeepKnownLengthWire(): Unit {
-        let fixturePath = "/tmp/ignite_streaming_download_wire_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_streaming_download_wire_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
         let start: Int64 = 4096
@@ -324,7 +324,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testPublicFileSegmentInputStreamSupportsKnownLengthSubrangeMigrationOverRealHttp(): Unit {
-        let fixturePath = "/tmp/ignite_public_file_segment_stream_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_public_file_segment_stream_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
         let start: Int64 = 8192
@@ -361,7 +361,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileStreamsLargeUploadPayload(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_fixture.txt").toString()
         let payload = buildLargeAsciiPayload() + buildLargeAsciiPayload()
 
         let app = App(config: Config(bodyLimit: 1024 * 1024))
@@ -383,7 +383,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileStreamsKnownLengthUploadOverRealHttp(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_wire_known.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_wire_known.txt").toString()
         let payload = buildLargeAsciiPayload() + "known-length-tail"
         let port = chooseUploadTestPort(1881)
 
@@ -421,7 +421,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileStreamsChunkedUploadOverRealHttp(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_wire_chunked.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_wire_chunked.txt").toString()
         let payload = buildLargeAsciiPayload() + buildLargeAsciiPayload() + "chunked-tail"
         let port = chooseUploadTestPort(1889)
 
@@ -459,7 +459,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileRejectsOversizeChunkedUploadOverRealHttpAndRemovesPartialFile(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_wire_chunked_overflow.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_wire_chunked_overflow.txt").toString()
         let payload = "123456789"
         let port = chooseUploadTestPort(1911)
 
@@ -684,9 +684,7 @@ public class FileDownloadAndRestfulTestSuite {
     }
 
     func chooseUploadTestPort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 46000 + ((nowMs + offset) % 10000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func shutdownUploadTestApp(app: App, future: Future<Unit>): Unit {

@@ -3,7 +3,6 @@ package ignite.tests
 import ignite.*
 import std.collection.{ArrayList, HashMap}
 import std.net.{IPSocketAddress, TcpSocket}
-import std.time.DateTime
 import jinguissl.live.{
     ContractTlsRecordChannel,
     ContractTlsRecordContentType,
@@ -814,6 +813,5 @@ func nativeWebSocketTestContains(text: String, target: String): Bool {
 }
 
 func chooseNativeWebSocketPort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    UInt16(44000 + ((nowMs + offset) % 9000))
+    reserveServerEngineAbstractionLoopbackPort()
 }

@@ -4,7 +4,6 @@ import ignite.*
 import std.collection.{ArrayList, HashMap}
 import ignite.client.*
 import ignite.api2
-import std.time.DateTime
 
 @Test
 public class ClientHookTestSuite {
@@ -506,7 +505,5 @@ func waitForSuccessfulGet(client: RestClient, url: String): Unit {
 }
 
 func choosePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 45000 + ((nowMs + offset) % 7000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }

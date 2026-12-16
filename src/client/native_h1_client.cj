@@ -409,6 +409,7 @@ func sendNativeH1Request(
         try {
             socket.connect(timeout: Some(readTimeout))
         } catch (e: Exception) {
+            closeNativeH1Socket(socket)
             throw Exception("native H1 network connect failed: " + e.message)
         }
     }

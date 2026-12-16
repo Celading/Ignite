@@ -4,7 +4,6 @@ import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class SseResponseTestSuite {
@@ -289,7 +288,5 @@ func shutdownSseApp(app: App, future: Future<Unit>): Unit {
 }
 
 func chooseSsePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 43000 + ((nowMs + offset) % 10000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }

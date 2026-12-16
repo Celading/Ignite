@@ -61,8 +61,8 @@
   lisi = { git = "https://gitcode.com/cinyu/lisi.git", commitId = "3d4e99ccc64c42b2b8858a42a5545a11bb358e6e" }
 
 [target.x86_64-w64-mingw32]
-  link-option = "-lcrypt32"
-  compile-option = "--cfg \"ohos=false\""
+  link-option = "-L${CANGJIE_STDX_PATH}/windows_x86_64_cjnative/static/stdx -lcrypt32 -lcangjie-dynamicLoader-opensslFFI"
+  compile-option = "-O2 --cfg \"ohos=false\""
   [target.x86_64-w64-mingw32.bin-dependencies]
     path-option = ["${CANGJIE_STDX_PATH}/windows_x86_64_cjnative/static/stdx"]
   [target.x86_64-w64-mingw32-Deprecated.bin-dependencies]

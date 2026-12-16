@@ -4,7 +4,6 @@ import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class HttpsRedirectMiddlewareTestSuite {
@@ -280,9 +279,7 @@ func indexOfRune(text: String, target: Rune): Int64 {
 }
 
 func chooseRedirectTestPort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 46000 + ((nowMs + offset) % 6000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }
 
 func closeRedirectTestServerFuture(serverFuture: Future<Unit>): Unit {
