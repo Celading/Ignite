@@ -1,6 +1,6 @@
-# Ignite 0.8.17 Benchmark Baseline
+# Ignite 0.9.0 Benchmark Baseline
 
-This directory owns the public Benchmark track for the `Ignite0800` 0.8.17
+This directory owns the public Benchmark track for the `Ignite 0900` 0.9.0
 line. Public results compare only Ignite native and the explicit stdx rollback
 backend. Competitor comparisons stay in the workspace-internal Benchmark lab.
 
@@ -72,7 +72,7 @@ IGNITE_BENCH_CONCURRENCY=64 \
 IGNITE_BENCH_WARMUP=3 \
 IGNITE_BENCH_DURATION=15 \
 IGNITE_BENCH_REQUEST_TIMEOUT_MS=5000 \
-IGNITE_BENCH_VERSION=ignite-0.8.17 \
+IGNITE_BENCH_VERSION=ignite-0.9.0 \
 IGNITE_BENCH_OUTPUT=/tmp/ignite0800-run.jsonl \
 ./manual/benchmark/run.sh
 ```

@@ -1,9 +1,10 @@
 # Ignite Changelog
 
-## Ignite `0800`
-> Native H1 default, native H2 preview, SeaJson streaming JSON, and hosted dependency closure
+## Ignite `0900`
 
-### Unreleased — security and correctness repair
+### v0.9.0 — Session safety, transport reliability and dependency fixes
+
+- Pin publicly accessible JinguiSSL and JinguiCore revisions and update TLS private-key handling through lisi. Review the [migration guide](manual/docs-md/middleware-hardening.md) before upgrading custom stores.
 
 - Add a shared `ignite.contract.echo.v1` Contract-to-Wire sample: one typed request, response and error contract is consumed by both a Server route and the Ignite Client over a real loopback socket, with success, malformed JSON, wrong content type, refused connection and post-error recovery checks.
 
@@ -21,6 +22,9 @@
 - Use transport body-size metadata for cache eligibility, including H2 DATA without Content-Length; expose non-consuming Ctx.requestBodySize and bypass unknown sizes.
 - Align the cjpm.toml Linux/macOS stdx directory names from the old `*_llvm` names to the stdx 1.2.x `*_cjnative` layout and bump the pinned lisi revision; clean stdx layouts no longer need a directory alias.
 - Bump the pinned lisi revision: `lisi.net.TlsTool` now wraps the raw DER in `RawPemPrivateKey`, bypassing the `GeneralPrivateKey.decodeFromPem` -> `GeneralPrivateKey.describe` SIGABRT on stdx 1.2.0.1.
+
+## Ignite `0800`
+> Native H1 default, native H2 preview, SeaJson streaming JSON, and hosted dependency closure
 
 ### v0.8.17 `Ignite Preview`
 

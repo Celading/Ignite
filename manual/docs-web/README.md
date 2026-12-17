@@ -1,4 +1,6 @@
-# Docs Web Content Map
+# Ignite 0.9.0 Docs Web Content Map
+
+[安装与升级](../docs-md/Guide.md)
 
 这里定义网站呈现层消费公开正文时的稳定映射，不维护第二套技术承诺。
 当前可直接阅读的内容仍位于 `manual/docs-md/`，页面生成器或外部文档站应按

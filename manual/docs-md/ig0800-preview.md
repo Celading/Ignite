@@ -1,13 +1,11 @@
-# Ignite 0.8.17 Preview
+# Ignite 0.9.0
 
-`0.8.17` 以 `0.8.16` 的 `e99283f` 产品检查点为能力基线，并收口公开说明与 Manual 完备性。在 `0.8.7` 的 Native TLS H2、response streaming/drain 与 multiplex session 之上，本线补齐有界调度、deadline/priority/admission、响应头与 DATA 的 handler-time commit、SSE 完整生命周期、状态化 response transform、断连前响应头重放、Native H1/H2 Client 收敛，以及 Native H1 请求/响应 framing、authority、timeout、`Expect` 和 typed error containment。
-
-一句话概括这条线的原则：**只开放已经在真实 socket/wire 回归里跑通的能力，并且每一项都留着回滚路径。** 它不是"已经完全脱离 stdx"或"全部协议都已 LTS"的宣言。
+本版加强会话、缓存与幂等存储的隔离，修复路由参数和连接准入问题，并锁定可从公开仓库获取的金匮依赖。升级时请检查[中间件迁移说明](middleware-hardening.md)。明文 HTTP/1.1 默认使用 Native H1，HTTPS 默认使用 stdx TLS。原生 H2 与实验性 TLS 仍需显式启用。
 
 配套入口：
 
 - [`capability-matrix-0800.md`](capability-matrix-0800.md)：完整能力状态与 stdx 残留。
-- [`api-0800.md`](api-0800.md)：0800 新增 API 签名和调用边界。
+- [`api-0800.md`](api-0800.md)：0.9.0 新增 API 签名和调用边界。
 - [`migration-0700-to-0800.md`](migration-0700-to-0800.md)：从 0.7.7 升级的回归顺序。
 
 几个反复出现的词，先说清楚：
@@ -20,34 +18,27 @@
 
 ## 依赖接入
 
-中心仓当前提供稳定版 `0.7.7`，不提供 0800 Preview：
-
-```toml
-[dependencies]
-ignite = "0.7.7"
-```
-
-0800 Preview 必须选择一个托管源并固定 `ig0800` 分支：
+0.9.0 必须选择一个托管源并固定 `ig0900` 分支：
 
 ```toml
 # GitCode
 [dependencies]
-ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0900" }
 ```
 
 ```toml
 # GitHub
 [dependencies]
-ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0900" }
 ```
 
 包键必须是小写 `ignite`，且一个项目只能选择一个来源。普通消费者不要重复声明传递依赖。发布维护者需要锁定 provider 时，可按下表选择对应托管源：
 
-| 包键 | GitCode | GitHub | 0800 发布消费状态 |
+| 包键 | GitCode | GitHub | 0.9.0 发布消费状态 |
 | --- | --- | --- | --- |
 | `jinguissl` | `https://gitcode.com/cinyu/jinguiSSL.git` | `https://github.com/Celading/JinguiSSL.git` | 两端可解析。 |
 | `seajson` | `https://gitcode.com/CjKu/SeaJson.git` | `https://github.com/Celading/SeaJson.git` | 两端可解析。 |
-| `lisi` | `https://gitcode.com/cinyu/lisi.git` | `https://github.com/Celading/lisi.git` | 当前发布固定 GitCode `lio-j002-provider-contract-v1`；GitHub 仓存在但没有可消费 HEAD。 |
+| `lisi` | `https://gitcode.com/cinyu/lisi.git` | `https://github.com/Celading/lisi.git` | GitCode 固定提交 `62b709c`。 |
 
 完整安装与中心仓配置见 [`Guide.md`](Guide.md)。
 
@@ -271,7 +262,7 @@ ctx.jsonSeaStream({ writer =>
 
 ## 仍需保留的 stdx 面
 
-`0.8.17` 仍在 TLS 默认路径、部分 JSON compatibility、proxy/client compatibility 和部分平台链接面使用 stdx。具体进度以源码依赖和测试为准——"native preview"是标题，不是替代完成的证据。
+0.9.0 在默认 TLS、JSON、代理和客户端兼容接口中仍使用 stdx。
 
 ## 推荐验证顺序
 
@@ -281,11 +272,11 @@ ctx.jsonSeaStream({ writer =>
 4. `./manual/samples/files/run.sh`
 5. `./manual/samples/h2wire/probe.sh`
 
-H1 是 0800 的默认可用路线。H2 sample 是预览和诊断入口，不是生产兼容性证书。
+H1 是 0.9.0 的默认可用路线。H2 sample 是预览和诊断入口，不是生产兼容性证书。
 
 ## 推荐用 HapCLI 接管 stdx 环境诊断
 
-0800 Preview 仍依赖正确的 SDK/stdx 与平台链接布局。安装 HapCLI 后，建议先诊断再用同一 target 构建：
+0.9.0 仍依赖正确的 SDK/stdx 与平台链接布局。安装 HapCLI 后，建议先诊断再用同一 target 构建：
 
 ```bash
 hap doctor stdx --project . --target aarch64-apple-darwin

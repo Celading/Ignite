@@ -110,7 +110,7 @@ IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
 
 [[ -f "${SUCCESS_DIR}/SELFTEST_COMPLETE" ]]
 [[ ! -e "${SUCCESS_DIR}/COMPLETE" ]]
-[[ -f "${SUCCESS_DIR}/ignite-0.8.17-source.tar.gz" ]]
+[[ -f "${SUCCESS_DIR}/ignite-0.9.0-source.tar.gz" ]]
 [[ -f "${SUCCESS_DIR}/artifact.sha256" ]]
 [[ -f "${SUCCESS_DIR}/checksums.sha256" ]]
 grep -q '^status=BUNDLE_SELFTEST_PASS$' "${SUCCESS_DIR}/result.txt"
@@ -118,7 +118,7 @@ grep -q '^external_consumer_build=PASS$' "${SUCCESS_DIR}/result.txt"
 grep -q '^hap_child_env_repair=NOT_REQUESTED$' "${SUCCESS_DIR}/result.txt"
 grep -q '^openssl_lib=not-set$' "${SUCCESS_DIR}/environment.txt"
 grep -q '^center_upload=NOT_EXECUTED$' "${SUCCESS_DIR}/result.txt"
-grep -q 'ignite-0.8.17/cjpm.toml' "${SUCCESS_DIR}/archive-members.txt"
+grep -q 'ignite-0.9.0/cjpm.toml' "${SUCCESS_DIR}/archive-members.txt"
 ! grep -Eq '/(manual|testdata|scripts|target|_helper|\.git)(/|$)' "${SUCCESS_DIR}/archive-members.txt"
 
 CENTER_SUCCESS_DIR="${SELFTEST_ROOT}/center-success"
@@ -128,7 +128,7 @@ IGNITE_BUNDLE_HAP_BIN="${MOCK_HAP}" \
   "${RUNNER}" --projection center --output-dir "${CENTER_SUCCESS_DIR}"
 
 [[ -f "${CENTER_SUCCESS_DIR}/SELFTEST_COMPLETE" ]]
-[[ -f "${CENTER_SUCCESS_DIR}/ignite-0.8.17-center-projection.tar.gz" ]]
+[[ -f "${CENTER_SUCCESS_DIR}/ignite-0.9.0-center-projection.tar.gz" ]]
 [[ -f "${CENTER_SUCCESS_DIR}/include-paths.txt" ]]
 [[ "$(tr '\n' ' ' <"${CENTER_SUCCESS_DIR}/include-paths.txt")" == "LICENSE README.md src " ]]
 grep -q '^projection=center$' "${CENTER_SUCCESS_DIR}/result.txt"

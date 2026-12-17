@@ -1,4 +1,4 @@
-# Ignite 0800 Native H2 快速使用与能力边界
+# Ignite 0.9.0 Native H2 快速使用与能力边界
 
 Native H2 是显式 Preview，不是普通 `App.listen(...)` 的自动升级结果。先根据
 消费场景选择入口：
@@ -323,7 +323,7 @@ Huffman。当前 Zstd/Brotli 仍是 RAW/RLE Preview，也没有完整熵编码�
 - 受控服务间明文 H2：显式安装 Native H2 ServerEngine，并使用 prior-knowledge
   client。
 - 受控 Native TLS H2 Client：显式提供 trust policy 和 `h2` ALPN。
-- WebSocket 或自动动态压缩中间件要求成熟时：0800 当前优先使用 Native H1。
+- WebSocket 或自动动态压缩中间件要求成熟时：0.9.0 当前优先使用 Native H1。
   Native H2 SSE、显式 `transportWriterWithTransform(...)`，以及通过
   `responseTransportTransformMiddleware(...)` 自动组合到普通 transport
   writer 的 fresh transform factory 已可受控评估；真实 H2 wire 已证明内层

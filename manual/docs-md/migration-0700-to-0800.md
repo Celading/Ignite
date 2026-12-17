@@ -1,21 +1,21 @@
-# 从 Ignite 0.7.7 升级到 0.8.17 Preview
+# 从 Ignite 0.7.7 升级到 0.9.0
 
-0800 保留 0700 的应用层使用方式。真正要留意的是四件事：明文传输换了默认引擎、请求体上限统一成 `bodyLimit`、大 JSON 建议改流式、低层协议入口是显式预览。按下面顺序走，一步一步开，不要一次打开所有 Preview 选项。
+0.9.0 保留 0700 的应用层使用方式。真正要留意的是四件事：明文传输换了默认引擎、请求体上限统一成 `bodyLimit`、大 JSON 建议改流式、低层协议入口是显式预览。按下面顺序走，一步一步开，不要一次打开所有 Preview 选项。
 
 ## 1. 更新依赖并先构建
 
-中心仓 `ignite = "0.7.7"` 仍是稳定 0700；升级到 0800 Preview 时，请在 GitCode 与 GitHub 中选择一个来源，并固定 `ig0800` 分支：
+从 GitCode 或 GitHub 选择一个来源，固定 `ig0900` 分支。
 
 ```toml
 # GitCode
 [dependencies]
-ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0900" }
 ```
 
 ```toml
 # GitHub
 [dependencies]
-ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0900" }
 ```
 
 包键必须写成小写 `ignite`，两个来源不要同时声明。普通业务项目无需直接添加 `jinguissl`、`seajson` 或 `lisi`，它们由 Ignite 传递解析。
@@ -27,11 +27,11 @@ cjpm update
 cjpm build
 ```
 
-0800 发布投影使用托管 JinguiSSL 和 SeaJson，不依赖本地 sibling path。
+0.9.0 发布投影使用托管 JinguiSSL 和 SeaJson，不依赖本地 sibling path。
 
 ## 2. 明确明文 H1 默认变化
 
-0700 的服务端运行时主要继承 stdx。0800 中，明文 `App.listen(...)` 在空 backend hint 下默认选择 native H1——这是本次升级唯一"不动代码也会变"的地方。
+0700 的服务端运行时主要继承 stdx。0.9.0 中，明文 `App.listen(...)` 在空 backend hint 下默认选择 native H1——这是本次升级唯一"不动代码也会变"的地方。
 
 建议上线前保留回滚配置：
 
@@ -45,7 +45,7 @@ let fallbackConfig = Config(
 
 ## 3. 检查请求体上限
 
-0800 的统一字段是 `bodyLimit`：
+0.9.0 的统一字段是 `bodyLimit`：
 
 ```cangjie
 let config = Config(bodyLimit: 16 * 1024 * 1024)
@@ -81,7 +81,7 @@ ctx.jsonSeaStream({ writer =>
 
 ## 5. HTTPS 暂不切换默认实现
 
-0800 不要求生产 HTTPS 改用 native TLS，默认仍是稳定 stdx TLS 路径，并消费 JinguiSSL Contract 做契约和预检。这是刻意的：系统 CA 和会话恢复还没完成，不到默认切换的时候。
+0.9.0 不要求生产 HTTPS 改用 native TLS，默认仍是稳定 stdx TLS 路径，并消费 JinguiSSL Contract 做契约和预检。这是刻意的：系统 CA 和会话恢复还没完成，不到默认切换的时候。
 
 只有明确进行实验验证时才使用：
 
@@ -96,7 +96,7 @@ let config = Config(
 
 ## 6. H2 只作为显式 Preview 接入
 
-不要把 native H2 Preview 理解成公开 HTTPS listener 或默认 Client。0800 已允许 `RestClient` 显式选择 `ignite-native-h2-client`；普通 `request().send()` 处理明文 prior knowledge、buffered/replayable request body 和每连接一个公开 streamed response lease，另有显式 bounded buffered batch API，以及支持 buffered body、精确或未知长度 one-pass request stream 的 cleartext/TLS multiplex session。直接使用 `ignite.native_h2` 低层 API 时，调用方仍要准备 `TcpSocket`，并自行负责 TLS/ALPN、timeout 和 close。
+不要把 native H2 Preview 理解成公开 HTTPS listener 或默认 Client。0.9.0 已允许 `RestClient` 显式选择 `ignite-native-h2-client`；普通 `request().send()` 处理明文 prior knowledge、buffered/replayable request body 和每连接一个公开 streamed response lease，另有显式 bounded buffered batch API，以及支持 buffered body、精确或未知长度 one-pass request stream 的 cleartext/TLS multiplex session。直接使用 `ignite.native_h2` 低层 API 时，调用方仍要准备 `TcpSocket`，并自行负责 TLS/ALPN、timeout 和 close。
 
 ```cangjie
 let client = RestClient(
@@ -166,7 +166,7 @@ one-pass stream 语义。两种 session 都支持通过
 response-body recovery、自动 RequestBuilder H2 streaming、redirect 或 production
 priority 不在该合同内；TLS session 也不会自动读取系统 CA。
 
-适合的 0800 使用方式：
+适合的 0.9.0 使用方式：
 
 - 协议实验和 wire fixture。
 - 内部受控连接、代理或 transport adapter。
@@ -211,4 +211,4 @@ hap doctor stdx --project . --target aarch64-apple-darwin
 hap build --project . --target aarch64-apple-darwin
 ```
 
-Linux、Windows、OpenHarmony 可改用 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`x86_64-w64-mingw32` 或 `aarch64-linux-ohos`。HapCLI 当前仍是 Preview，入口见 [cli.hap.pub](https://cli.hap.pub)；它帮助接管 stdx 环境诊断与构建编排，但不代表 0800 已经完全去除 stdx。
+Linux、Windows、OpenHarmony 可改用 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`x86_64-w64-mingw32` 或 `aarch64-linux-ohos`。HapCLI 当前仍是 Preview，入口见 [cli.hap.pub](https://cli.hap.pub)；它帮助接管 stdx 环境诊断与构建编排，但不代表 0.9.0 已经完全去除 stdx。

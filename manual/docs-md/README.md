@@ -1,6 +1,6 @@
 # Ignite Docs MD
 
-这里是 Ignite `0800 Preview` 的中文正文主入口。
+这里是 Ignite `0.9.0` 的中文正文主入口。
 
 根 `README.md` 负责项目门面，这个目录负责把公开能力讲清楚，后续 `docs-web` 也会直接以这里为内容源稿，而不是再重新发明一套章节结构。
 
@@ -11,7 +11,7 @@
 2. [`capability-matrix-0800.md`](capability-matrix-0800.md)
    用五种状态查看 Server、Client、H2、JSON、压缩与 stdx 残留。
 3. [`api-0800.md`](api-0800.md)
-   查 0800 新增或行为变化的公开签名与限制。
+   查从 0.7.7 升级后新增或行为变化的公开签名与限制。
 4. [`migration-0700-to-0800.md`](migration-0700-to-0800.md)
    从 0.7.7 升级时按默认 H1、body limit、流式 JSON、TLS 与 H2 边界逐项回归。
 5. [`Guide.md`](Guide.md)

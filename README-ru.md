@@ -1,17 +1,17 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Cangjie-Ignite-ff6b35?style=for-the-badge&labelColor=1a1a2e" alt="Ignite" />
-  <img src="https://img.shields.io/badge/version-0.8.17-orange?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
+  <img src="https://img.shields.io/badge/version-0.9.0-orange?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-green?style=for-the-badge&labelColor=1a1a2e" alt="License" />
 </p>
 <div align="center">
 <pre style="background:#00000000">
 ┌─────────────────────────────────────────────────────┐
-│                 <span style="color:#88C0D0;">Ignite v0.8.17</span>                     │
+│                 <span style="color:#88C0D0;">Ignite v0.9.0</span>                      │
 │  <span style="color:#6EB186;">http://127.0.0.1:8080</span><span style="color:#9AA0A6;"> || (bound on 0.0.0.0:8080)</span>   │
 │                                                     │
 │ Touchpoints <span style="color:#666666;">.........</span> 16  Processes <span style="color:#666666;">............</span> 1  │
 │ Prefork <span style="color:#666666;">.......</span> Disabled  PID <span style="color:#666666;">..............</span> 67271  │
-│                                     <span style="color:#8A8A8A;"><i>_Ignite 0.8.17</i></span> │
+│                                     <span style="color:#8A8A8A;"><i>_Ignite 0.9.0</i> </span> │
 └─────────────────────────────────────────────────────┘
 </pre>
 </div>
@@ -49,7 +49,7 @@ Cangjie — язык программирования от Huawei. **Ignite** �
 
 Мы считаем, что хороший фреймворк должен быть лёгким, как лист, и высекать искру, как кремень. **«叶» (лист)** — за подвижность, **«燧» (кремень)** — за воспламенение; так родилось имя **叶燧 (Ignite)**.
 
-## Текущее состояние (0.8.17 Preview)
+## Текущее состояние (0.9.0)
 
 - HTTP/1.1 без TLS по умолчанию использует native H1 Ignite; доступен явный откат через `stdx-default`.
 - Native H1 client, WebSocket, SSE, потоковые ответы и лимит тела запроса подтверждены socket-тестами; обычный `app.ws(...)` использует реализацию Ignite при выбранном Native H1.
@@ -61,7 +61,7 @@ Cangjie — язык программирования от Huawei. **Ignite** �
 - SeaJson предоставляет путь `JsonWriterEncodable -> OutputStream`; обычный `ctx.json(String)` по-прежнему отправляет готовую строку.
 - Динамические gzip/deflate используют безопасные codec Ignite на Cangjie; Zstd и Brotli имеют отключённые по умолчанию RAW/RLE Preview, а статические `.zst/.br` файлы по-прежнему поддерживаются.
 
-Полные границы 0800 и варианты отката описаны в [документе 0800 Preview](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/ig0800-preview.md), а исполняемый путь Native H2 server/client — в [кратком руководстве Native H2](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/h2-quickstart-0800.md). Шкала публичных версий остаётся в `CHANGELOG.MD` и `CHANGELOG-en.MD`.
+Полные границы 0.9.0 и варианты отката описаны в [документе 0.9.0](manual/docs-md/ig0800-preview.md), а исполняемый путь Native H2 server/client — в [кратком руководстве Native H2](manual/docs-md/h2-quickstart-0800.md). Шкала публичных версий остаётся в `CHANGELOG.MD` и `CHANGELOG-en.MD`.
 
 ```
                 ┌─────────────────────────────────────────┐
@@ -87,8 +87,8 @@ Cangjie — язык программирования от Huawei. **Ignite** �
 
 ### Требования
 
-- Cangjie SDK [`cangjie-sdk`](https://cangjie-lang.cn/download) v1.1.0+
-- Стандартная библиотека расширений [`cangjie-stdx`](https://gitcode.com/Cangjie/cangjie_stdx/releases/v1.1.0-beta.24.1)
+- Cangjie SDK [`cangjie-sdk`](https://cangjie-lang.cn/download) 1.2.0
+- Стандартная библиотека расширений [`cangjie-stdx 1.2.0.1`](https://gitcode.com/Cangjie/cangjie_stdx/releases)
   - При необходимости: [Cangjie nightly (со stdx)](https://gitcode.com/Cangjie/nightly_build)
 - Платформы: точная матрица ОС и платформ приведена ниже в разделе поддержки.
 
@@ -96,25 +96,18 @@ Cangjie — язык программирования от Huawei. **Ignite** �
 
 #### Выберите один источник в `cjpm.toml`
 
-Стабильный выпуск из центра пакетов:
+Ignite 0.9.0 из GitCode:
 
 ```toml
 [dependencies]
-ignite = "0.7.7"
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0900" }
 ```
 
-Ignite 0800 Preview из GitCode:
+Ignite 0.9.0 из GitHub:
 
 ```toml
 [dependencies]
-ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
-```
-
-Ignite 0800 Preview из GitHub:
-
-```toml
-[dependencies]
-ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0900" }
 ```
 
 Ключ пакета всегда пишется строчными буквами: `ignite`. Выберите только один источник. Обычному приложению достаточно объявить Ignite; `jinguissl`, `seajson` и `lisi` приходят как транзитивные зависимости. Объявляйте их напрямую только при сопровождении provider или осознанной фиксации исходной ревизии.
@@ -835,7 +828,7 @@ device-отчёт нужны только для реального downstream-�
 
 ## Управление окружением stdx через HapCLI
 
-Ignite 0800 всё ещё имеет явные требования к runtime stdx и платформенной линковке. Если HapCLI установлен, сначала проверьте расположение SDK/stdx, затем собирайте проект с тем же target, не формируя пути к статическим библиотекам вручную:
+Ignite 0.9.0 всё ещё имеет явные требования к runtime stdx и платформенной линковке. Если HapCLI установлен, сначала проверьте расположение SDK/stdx, затем собирайте проект с тем же target, не формируя пути к статическим библиотекам вручную:
 
 ```bash
 hap doctor stdx --project . --target aarch64-apple-darwin

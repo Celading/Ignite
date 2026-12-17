@@ -115,7 +115,7 @@ run_sample() {
   if [[ "${code}" != "200" ]]; then
     status="FAIL"
   elif [[ -n "${expect}" ]] && [[ "${body}" != *"${expect}"* ]] && [[ "${body//[[:space:]]/}" != *"${expect}"* ]]; then
-    # Second form tolerates pretty-printed JSON (`"version": "0.8.17"`), which
+    # Second form tolerates pretty-printed JSON (`"version": "0.9.0"`), which
     # would otherwise need a whitespace-sensitive expectation per sample.
     status="FAIL"
   fi
@@ -161,6 +161,8 @@ run_client() {
   record_failure "${name}" "run_demo.sh exit=${exit_code} steps=${steps} (see ${log})"
   return 1
 }
+
+python3 "${ROOT}/scripts/ci/check-version.py" || exit 1
 
 echo "[sample-smoke] building ignite package once"
 if ! ( cd "${ROOT}" && "${CJPM_BIN}" build ) > "${OUTPUT_DIR}/build.log" 2>&1; then

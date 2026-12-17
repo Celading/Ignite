@@ -50,32 +50,25 @@ Ignite 的价值不在于否定底层，而在于帮你把这些“每个服务�
 
 ## 依赖接入
 
-### 稳定版：中心仓
+Ignite 0.9.0 请从下列两个 Git 源中任选一个。项目只需直接声明 `ignite`。
 
-当前中心仓可直接消费的稳定版是 `0.7.7`：
-
-```toml
-[dependencies]
-ignite = "0.7.7"
-```
-
-`0.8.17 Preview` 通过托管仓 `ig0800` 分支提供；在中心仓公开索引显示该版本前，不要把 `ignite = "0.8.17"` 写成已经可解析的示例。
-
-### 0800 Preview：GitCode
+### 0.9.0：GitCode
 
 ```toml
 [dependencies]
-ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0900" }
 ```
 
-### 0800 Preview：GitHub
+### 0.9.0：GitHub
 
 ```toml
 [dependencies]
-ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0900" }
 ```
 
-三个片段只能选择一个。包键是 `cjpm.toml` 中真实的小写包名 `ignite`；省略 `branch = "ig0800"` 会跟随远端 `main`，目前不能代表 0800 Preview。
+显式指定 `ig0900` 分支。需要复现构建时，请保留依赖锁文件。
+
+从旧版升级时，如果出现 `jinguissl` 的 `incompatible git dependency`，先备份项目的 `cjpm.lock`。将旧锁移到项目外，运行 `cjpm build` 重新解析。核对新旧锁的所有变动，尤其是其他未固定的依赖，再采用新锁。
 
 普通业务项目只需要声明 `ignite`。JinguiSSL、SeaJson 与 lisi 是 Ignite 的传递依赖；只有 provider 维护、源码锁定或依赖排障场景才需要直接声明它们。
 
@@ -83,10 +76,10 @@ ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
 
 | 包键 | GitCode | GitHub | 当前消费说明 |
 | --- | --- | --- | --- |
-| `ignite` | `https://gitcode.com/cinyu/ignite-cangjie.git` | `https://github.com/Celading/Ignite.git` | 0800 Preview 使用 `branch = "ig0800"`。 |
+| `ignite` | `https://gitcode.com/cinyu/ignite-cangjie.git` | `https://github.com/Celading/Ignite.git` | 0.9.0 使用 `branch = "ig0900"`。 |
 | `jinguissl` | `https://gitcode.com/cinyu/jinguiSSL.git` | `https://github.com/Celading/JinguiSSL.git` | 两端当前指向同一 provider 主线。 |
 | `seajson` | `https://gitcode.com/CjKu/SeaJson.git` | `https://github.com/Celading/SeaJson.git` | 两端当前指向同一 provider 主线。 |
-| `lisi` | `https://gitcode.com/cinyu/lisi.git` | `https://github.com/Celading/lisi.git` | GitHub 仓已存在但目前没有可消费 HEAD；0800 发布线固定使用 GitCode 的 `lio-j002-provider-contract-v1`。 |
+| `lisi` | `https://gitcode.com/cinyu/lisi.git` | `https://github.com/Celading/lisi.git` | GitCode 固定提交 `62b709c`。 |
 
 不要因为 provider 有双托管仓，就在同一业务 `cjpm.toml` 中同时声明两份同名包；CJPM 的一个包键只能选择一个来源。
 
@@ -165,7 +158,7 @@ cjpm test
 
 ## 最后一步：交给 HapCLI 管理 stdx 环境
 
-Ignite 0800 仍需要正确的 Cangjie SDK、stdx 与目标平台链接布局。安装 HapCLI 后，推荐把环境探测和构建交给同一工具：
+Ignite 0.9.0 仍需要正确的 Cangjie SDK、stdx 与目标平台链接布局。安装 HapCLI 后，推荐把环境探测和构建交给同一工具：
 
 ```bash
 hap doctor stdx --project . --target aarch64-apple-darwin

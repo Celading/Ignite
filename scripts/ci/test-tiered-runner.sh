@@ -152,7 +152,7 @@ tier3_missing="${TIER3_MISSING_DIR}/attempts/tier3-h2spec-1/h2spec"
 grep -q '^status=TOOL_MISSING$' "${tier3_missing}/metadata.txt"
 grep -q '^exit_code=127$' "${tier3_missing}/first-failure/metadata.txt"
 
-JSON_BODY='{"framework":"ignite","version":"0.8.17","ok":true}'
+JSON_BODY='{"framework":"ignite","version":"0.9.0","ok":true}'
 [[ "$(printf '%s' "${JSON_BODY}" | wc -c | tr -d ' ')" -eq 51 ]]
 grep -q 'json:51' "${ROOT}/manual/benchmark/run.sh"
 grep -q 'json:51' "${ROOT}/manual/benchmark/run_public_matrix.sh"

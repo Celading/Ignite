@@ -34,7 +34,7 @@ WARN [HttpEngineConn1#readRequest] exception: ConnectionException: Socket is clo
 | 压测客户端主动 abort 或超时 | 压测侧行为 | 同步看客户端错误率和服务端成功响应数 |
 | 同时出现请求丢失、响应中断、固定接口必现 | 可行动传输问题 | 保留完整请求、响应、协议、并发数、超时配置再开复现单 |
 
-这份分类不是 stdx 日志级别修复；当前 0800 代码只提供诊断口径和明确的自研传输边界，不会在框架层静默吞掉未知传输异常。
+这份分类不是 stdx 日志级别修复；当前 0.9.0 代码只提供诊断口径和明确的自研传输边界，不会在框架层静默吞掉未知传输异常。
 
 ### 开发期长窗口稳定性回执
 
@@ -163,7 +163,7 @@ app.get("/events", { ctx =>
 当前这条公开面要诚实说明三点：
 
 - Ignite 现在会给 SSE 路径补 `X-Accel-Buffering: no`，并提供最小 heartbeat comment helper，避免常见代理缓冲误导。
-- 0800 的 `SseWriter`、`ResponseWriter` 和 `ResponseTransportOutputStream`
+- 0.9.0 的 `SseWriter`、`ResponseWriter` 和 `ResponseTransportOutputStream`
   已提供显式 flush 与幂等 response-close；close 后继续写入会失败，但 close
   不会接管或关闭物理连接。
 - 在显式 Native H2 ServerEngine 下，公开 SSE 的每次 retry、comment/heartbeat
@@ -296,7 +296,7 @@ app.listen("0.0.0.0", 443)
 - `jinguissl` 当前不是默认 HTTPS 监听替代方案
 - 如果你要更稳妥的生产接入，仍可优先考虑现有默认路径或在反向代理层完成 TLS 终结
 
-IG0800 preview 中，明文 HTTP/1.1 默认使用 Ignite native H1；如需显式回滚
+Ignite 0.9.0 中，明文 HTTP/1.1 默认使用 Ignite native H1；如需显式回滚
 到 stdx server，新代码可设置 `serverBackendPolicy: ServerBackendPolicy.Stdx`，
 旧的 `serverPreferredBackendHint: "stdx-default"` 仍保持兼容。native TLS
 仍是实验入口，只有同时设置 `serverBackendPolicy: ServerBackendPolicy.NativeH1` 与

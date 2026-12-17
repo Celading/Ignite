@@ -1,17 +1,17 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Cangjie-Ignite-ff6b35?style=for-the-badge&labelColor=1a1a2e" alt="Ignite" />
-  <img src="https://img.shields.io/badge/version-0.8.17-orange?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
+  <img src="https://img.shields.io/badge/version-0.9.0-orange?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-green?style=for-the-badge&labelColor=1a1a2e" alt="License" />
 </p>
 <div align="center">
 <pre style="background:#00000000">
 ┌─────────────────────────────────────────────────────┐
-│                 <span style="color:#88C0D0;">Ignite v0.8.17</span>                     │
+│                 <span style="color:#88C0D0;">Ignite v0.9.0</span>                      │
 │  <span style="color:#6EB186;">http://127.0.0.1:8080</span><span style="color:#9AA0A6;"> || (bound on 0.0.0.0:8080)</span>   │
 │                                                     │
 │ Touchpoints <span style="color:#666666;">.........</span> 16  Processes <span style="color:#666666;">............</span> 1  │
 │ Prefork <span style="color:#666666;">.......</span> Disabled  PID <span style="color:#666666;">..............</span> 67271  │
-│                                     <span style="color:#8A8A8A;"><i>_Ignite 0.8.17</i></span> │
+│                                     <span style="color:#8A8A8A;"><i>_Ignite 0.9.0</i> </span> │
 └─────────────────────────────────────────────────────┘
 </pre>
 </div>
@@ -49,7 +49,7 @@ Cangjie is a programming language by Huawei. **Ignite** is a web framework built
 
 We believe a good framework should be as light as a leaf and yet strike like flint. We took **“叶” (leaf)** for agility and **“燧” (flint)** for ignition, and named it **叶燧 (Ignite)**.
 
-## Current Status (0.8.17 Preview)
+## Current Status (0.9.0)
 
 - Cleartext HTTP/1.1 now defaults to Ignite native H1, with an explicit `stdx-default` rollback.
 - Native H1 client, WebSocket, SSE, streamed responses, and request body limits have real socket regressions; ordinary `app.ws(...)` uses the Ignite-owned WebSocket when Native H1 is selected.
@@ -61,7 +61,7 @@ We believe a good framework should be as light as a leaf and yet strike like fli
 - SeaJson exposes a `JsonWriterEncodable -> OutputStream` path; classic `ctx.json(String)` still sends a complete string.
 - Dynamic gzip/deflate now use Ignite-owned safe Cangjie codecs; Zstd and Brotli have opt-in RAW/RLE Preview baselines, while precompressed `.zst/.br` assets remain supported.
 
-See the [0800 Preview boundary](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/ig0800-preview.md) for complete rollback notes, and the [Native H2 quickstart](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/h2-quickstart-0800.md) for the executable server/client path. The public milestone timeline remains in `CHANGELOG.MD` and `CHANGELOG-en.MD`.
+See the [0.9.0 boundary](manual/docs-md/ig0800-preview.md) for complete rollback notes, and the [Native H2 quickstart](manual/docs-md/h2-quickstart-0800.md) for the executable server/client path. The public milestone timeline remains in `CHANGELOG.MD` and `CHANGELOG-en.MD`.
 
 ```
                 ┌─────────────────────────────────────────┐
@@ -87,8 +87,8 @@ See the [0800 Preview boundary](https://gitcode.com/cinyu/ignite-cangjie/blob/ig
 
 ### Requirements
 
-- Cangjie SDK [`cangjie-sdk`](https://cangjie-lang.cn/download) v1.1.0+
-- Cangjie standard extension library [`cangjie-stdx`](https://gitcode.com/Cangjie/cangjie_stdx/releases/v1.1.0-beta.24.1)
+- Cangjie SDK [`cangjie-sdk`](https://cangjie-lang.cn/download) 1.2.0
+- Cangjie standard extension library [`cangjie-stdx 1.2.0.1`](https://gitcode.com/Cangjie/cangjie_stdx/releases)
   - For [Cangjie nightly (with stdx)](https://gitcode.com/Cangjie/nightly_build) if needed
 - Platforms: see the support matrix below for the exact OS / platform lines.
 - First-run build or link failures (stdx directory name, macOS `SDKROOT`, missing static libraries): see [first-run environment](manual/docs-md/first-run-environment.md) for the error → fix table.
@@ -97,25 +97,18 @@ See the [0800 Preview boundary](https://gitcode.com/cinyu/ignite-cangjie/blob/ig
 
 #### Choose one source in `cjpm.toml`
 
-Stable package-center release:
+Ignite 0.9.0 from GitCode:
 
 ```toml
 [dependencies]
-ignite = "0.7.7"
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0900" }
 ```
 
-Ignite 0800 Preview from GitCode:
+Ignite 0.9.0 from GitHub:
 
 ```toml
 [dependencies]
-ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
-```
-
-Ignite 0800 Preview from GitHub:
-
-```toml
-[dependencies]
-ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0900" }
 ```
 
 The package key is lowercase `ignite`. Choose exactly one source. Normal applications should declare only Ignite; `jinguissl`, `seajson`, and `lisi` are transitive dependencies and should only be declared directly by provider maintainers or consumers that intentionally lock provider source revisions.
@@ -943,7 +936,7 @@ Still evaluating Ignite? The fastest path is to try the samples in this order: `
 
 ## Use HapCLI for stdx environment management
 
-Ignite 0800 still has explicit stdx runtime and platform-link requirements. When HapCLI is installed, let it diagnose the SDK/stdx layout and build with the same target instead of manually assembling static-library paths:
+Ignite 0.9.0 still has explicit stdx runtime and platform-link requirements. When HapCLI is installed, let it diagnose the SDK/stdx layout and build with the same target instead of manually assembling static-library paths:
 
 ```bash
 hap doctor stdx --project . --target aarch64-apple-darwin

@@ -1,9 +1,10 @@
 # Ignite Changelog
 
-## Ignite `0800`
-> 原生 H1 默认化、原生 H2 预览、SeaJson 流式 JSON 与托管依赖收口
+## Ignite `0900`
 
-### Unreleased — 安全与正确性集中修复
+### v0.9.0 — 会话安全、传输可靠性与依赖修复
+
+- 修复金匮依赖在新环境中无法解析的问题。固定 JinguiSSL 及其传递依赖 JinguiCore，更新 lisi 的 TLS 私钥处理。升级自定义存储前请阅读[迁移说明](manual/docs-md/middleware-hardening.md)。
 
 - 新增共享 `ignite.contract.echo.v1` Contract-to-Wire 示例：同一组类型化请求／响应／错误契约由 Server route 与 Ignite Client 共用，并在真实 loopback socket 上验证成功、畸形 JSON、错误 content type、连接失败和错误后恢复。
 
@@ -21,6 +22,9 @@
 - 缓存资格使用传输层 body 大小，拒绝无 Content-Length 的 H2 DATA 与未知大小；Ctx 提供不消费流的 requestBodySize 元数据接口。
 - 将 cjpm.toml 的 Linux / macOS stdx 目录名从旧 `*_llvm` 对齐为 stdx 1.2.x 的 `*_cjnative` 布局，并同步 lisi 固定提交；干净 stdx 目录下不再需要目录别名。
 - 同步 lisi 固定提交：`lisi.net.TlsTool` 改用 `RawPemPrivateKey` 包裹原始 DER，绕开 stdx 1.2.0.1 上 `GeneralPrivateKey.decodeFromPem` 触发 `GeneralPrivateKey.describe` SIGABRT 的问题。
+
+## Ignite `0800`
+> 原生 H1 默认化、原生 H2 预览、SeaJson 流式 JSON 与托管依赖收口
 
 ### v0.8.17 `Ignite Preview`
 
