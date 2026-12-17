@@ -5,6 +5,9 @@ import std.collection.ArrayList
 public enum SocketHttp11WriterErrorCode <: Equatable<SocketHttp11WriterErrorCode> & ToString {
     | InvalidStatusCode
     | InvalidKnownLength
+    | InvalidHeaderName
+    | InvalidHeaderValue
+    | InvalidReasonPhrase
     | ReservedProtocolHeader
     | BodyForbiddenByStatus
     | InvalidState
@@ -24,12 +27,15 @@ public enum SocketHttp11WriterErrorCode <: Equatable<SocketHttp11WriterErrorCode
         match (this) {
             case InvalidStatusCode => 0
             case InvalidKnownLength => 1
-            case ReservedProtocolHeader => 2
-            case BodyForbiddenByStatus => 3
-            case InvalidState => 4
-            case BodyNotAllowed => 5
-            case KnownLengthOverflow => 6
-            case KnownLengthIncomplete => 7
+            case InvalidHeaderName => 2
+            case InvalidHeaderValue => 3
+            case InvalidReasonPhrase => 4
+            case ReservedProtocolHeader => 5
+            case BodyForbiddenByStatus => 6
+            case InvalidState => 7
+            case BodyNotAllowed => 8
+            case KnownLengthOverflow => 9
+            case KnownLengthIncomplete => 10
         }
     }
 
@@ -37,6 +43,9 @@ public enum SocketHttp11WriterErrorCode <: Equatable<SocketHttp11WriterErrorCode
         match (this) {
             case InvalidStatusCode => "INVALID_STATUS_CODE"
             case InvalidKnownLength => "INVALID_KNOWN_LENGTH"
+            case InvalidHeaderName => "INVALID_HEADER_NAME"
+            case InvalidHeaderValue => "INVALID_HEADER_VALUE"
+            case InvalidReasonPhrase => "INVALID_REASON_PHRASE"
             case ReservedProtocolHeader => "RESERVED_PROTOCOL_HEADER"
             case BodyForbiddenByStatus => "BODY_FORBIDDEN_BY_STATUS"
             case InvalidState => "INVALID_STATE"
@@ -157,7 +166,7 @@ public class SocketHttp11ResponseWriteOption {
     public let closeAfterWrite: Bool
 
     public init(reasonPhrase!: String = "", closeAfterWrite!: Bool = false) {
-        this.reasonPhrase = reasonPhrase.trimAscii()
+        this.reasonPhrase = reasonPhrase
         this.closeAfterWrite = closeAfterWrite
     }
 }
@@ -276,6 +285,17 @@ public class SocketHttp11ResponseWriterLifecycle {
     }
 
     public func writeBodyChunk(bytes: Array<UInt8>): Array<UInt8> {
+        writeBodyChunkInternal(bytes, true)
+    }
+
+    func writeBodyChunkBorrowedForSocket(bytes: Array<UInt8>): Array<UInt8> {
+        writeBodyChunkInternal(bytes, false)
+    }
+
+    func writeBodyChunkInternal(
+        bytes: Array<UInt8>,
+        cloneKnownLengthBody: Bool
+    ): Array<UInt8> {
         ensureSocketHttp11WriterOpenState(
             _state,
             "socket HTTP/1.1 response writer can only write body chunks after head commit"
@@ -309,7 +329,11 @@ public class SocketHttp11ResponseWriterLifecycle {
                 }
                 _bodyBytesWritten = nextTotal
                 _state = SocketHttp11WriterLifecycleState.BodyStreaming
-                cloneSocketHttp11WriterBytes(bytes)
+                if (cloneKnownLengthBody) {
+                    cloneSocketHttp11WriterBytes(bytes)
+                } else {
+                    bytes
+                }
             case SocketHttp11ResponseHeaderFraming.Chunked =>
                 _bodyBytesWritten += bytes.size
                 _state = SocketHttp11WriterLifecycleState.BodyStreaming
@@ -399,6 +423,7 @@ public func buildSocketHttp11ResponseWritePlan(
     } else {
         0
     }
+    validateSocketHttp11ReasonPhrase(option.reasonPhrase)
     let reasonPhrase = resolveSocketHttp11ReasonPhrase(statusCode, option.reasonPhrase)
     let closeAfterWrite = request.closeAfterResponse || option.closeAfterWrite
     let responseHeaders = buildSocketHttp11PlannedResponseHeaders(
@@ -431,18 +456,67 @@ public func buildSocketHttp11ResponseWritePlan(
 }
 
 func normalizeSocketHttp11ResponseHeaders(headers: Array<SocketHttp11Header>): Array<SocketHttp11Header> {
-    let out = ArrayList<SocketHttp11Header>()
-    for (header in headers) {
-        let name = header.name.trimAscii().toAsciiLower()
+    let out = Array<SocketHttp11Header>(headers.size, repeat: SocketHttp11Header("", ""))
+    for (i in 0..headers.size) {
+        let header = headers[i]
+        validateSocketHttp11ResponseHeaderName(header.name)
+        validateSocketHttp11ResponseHeaderValue(header.value)
+        let name = header.name.toAsciiLower()
         if (isSocketHttp11ReservedResponseHeader(name)) {
             throw SocketHttp11WriterException(
                 SocketHttp11WriterErrorCode.ReservedProtocolHeader,
                 "socket HTTP/1.1 response writer owns content-length/transfer-encoding/connection headers"
             )
         }
-        out.add(SocketHttp11Header(name, header.value.trimAscii()))
+        out[i] = SocketHttp11Header(name, header.value.trimAscii())
     }
-    out.toArray()
+    out
+}
+
+func validateSocketHttp11ResponseHeaderName(name: String): Unit {
+    let bytes = name.toArray()
+    if (bytes.size == 0) {
+        throw SocketHttp11WriterException(
+            SocketHttp11WriterErrorCode.InvalidHeaderName,
+            "socket HTTP/1.1 response header name cannot be empty"
+        )
+    }
+    for (value in bytes) {
+        if (!socketHttp11TokenByteAllowed(value)) {
+            throw SocketHttp11WriterException(
+                SocketHttp11WriterErrorCode.InvalidHeaderName,
+                "socket HTTP/1.1 response header name contains an invalid token byte"
+            )
+        }
+    }
+}
+
+func validateSocketHttp11ResponseHeaderValue(value: String): Unit {
+    validateSocketHttp11ResponseMetadataText(
+        value,
+        SocketHttp11WriterErrorCode.InvalidHeaderValue,
+        "socket HTTP/1.1 response header value contains a forbidden control byte"
+    )
+}
+
+func validateSocketHttp11ReasonPhrase(value: String): Unit {
+    validateSocketHttp11ResponseMetadataText(
+        value,
+        SocketHttp11WriterErrorCode.InvalidReasonPhrase,
+        "socket HTTP/1.1 response reason phrase contains a forbidden control byte"
+    )
+}
+
+func validateSocketHttp11ResponseMetadataText(
+    value: String,
+    code: SocketHttp11WriterErrorCode,
+    message: String
+): Unit {
+    for (byte in value.toArray()) {
+        if ((byte < UInt8(32) && byte != UInt8(9)) || byte == UInt8(127)) {
+            throw SocketHttp11WriterException(code, message)
+        }
+    }
 }
 
 func resolveSocketHttp11KnownLength(bodyMode: SocketHttp11ResponseBodyMode, declaredBodyBytes: Int64): Int64 {
@@ -486,19 +560,24 @@ func buildSocketHttp11PlannedResponseHeaders(
     declaredBodyBytes: Int64,
     closeAfterWrite: Bool
 ): Array<SocketHttp11Header> {
-    let out = ArrayList<SocketHttp11Header>()
-    for (header in userHeaders) {
-        out.add(SocketHttp11Header(header.name, header.value))
+    let contentLength = framing == SocketHttp11ResponseHeaderFraming.ContentLength
+    let chunked = framing == SocketHttp11ResponseHeaderFraming.Chunked
+    let framingFields: Int64 = if (contentLength || chunked) { 1 } else { 0 }
+    let closeFields: Int64 = if (closeAfterWrite) { 1 } else { 0 }
+    let out = Array<SocketHttp11Header>(userHeaders.size + framingFields + closeFields,
+        repeat: SocketHttp11Header("", ""))
+    for (i in 0..userHeaders.size) {
+        out[i] = userHeaders[i]
     }
-    if (framing == SocketHttp11ResponseHeaderFraming.ContentLength) {
-        out.add(SocketHttp11Header("content-length", declaredBodyBytes.toString()))
-    } else if (framing == SocketHttp11ResponseHeaderFraming.Chunked) {
-        out.add(SocketHttp11Header("transfer-encoding", "chunked"))
+    if (contentLength) {
+        out[userHeaders.size] = SocketHttp11Header("content-length", declaredBodyBytes.toString())
+    } else if (chunked) {
+        out[userHeaders.size] = SocketHttp11Header("transfer-encoding", "chunked")
     }
     if (closeAfterWrite) {
-        out.add(SocketHttp11Header("connection", "close"))
+        out[userHeaders.size + framingFields] = SocketHttp11Header("connection", "close")
     }
-    out.toArray()
+    out
 }
 
 func serializeSocketHttp11ResponseHead(
@@ -507,19 +586,82 @@ func serializeSocketHttp11ResponseHead(
     reasonPhrase: String,
     headers: Array<SocketHttp11Header>
 ): Array<UInt8> {
-    let out = ArrayList<UInt8>()
-    appendSocketHttp11WriterText(out, "${version} ${statusCode} ${reasonPhrase}\r\n")
+    let out = Array<UInt8>(socketHttp11ResponseHeadBytesSize(version, reasonPhrase, headers), repeat: UInt8(0))
+    var index: Int64 = 0
+    index = writeSocketHttp11WriterText(out, index, version)
+    out[index] = UInt8(32)
+    index += 1
+    index = writeSocketHttp11WriterStatusCode(out, index, statusCode)
+    out[index] = UInt8(32)
+    index += 1
+    index = writeSocketHttp11WriterText(out, index, reasonPhrase)
+    index = writeSocketHttp11WriterCrlf(out, index)
     for (header in headers) {
-        appendSocketHttp11WriterText(out, "${header.name}: ${header.value}\r\n")
+        index = writeSocketHttp11WriterText(out, index, header.name)
+        out[index] = UInt8(58)
+        index += 1
+        out[index] = UInt8(32)
+        index += 1
+        index = writeSocketHttp11WriterText(out, index, header.value)
+        index = writeSocketHttp11WriterCrlf(out, index)
     }
-    appendSocketHttp11WriterText(out, "\r\n")
-    out.toArray()
+    writeSocketHttp11WriterCrlf(out, index)
+    out
+}
+
+func socketHttp11ResponseHeadBytesSize(
+    version: String,
+    reasonPhrase: String,
+    headers: Array<SocketHttp11Header>
+): Int64 {
+    var size = version.size + 1 + 3 + 1 + reasonPhrase.size + 2 + 2
+    for (header in headers) {
+        size += header.name.size + 2 + header.value.size + 2
+    }
+    size
+}
+
+func writeSocketHttp11WriterText(out: Array<UInt8>, index: Int64, text: String): Int64 {
+    var cursor = index
+    var i: Int64 = 0
+    while (i < text.size) {
+        out[cursor] = text[i]
+        cursor += 1
+        i += 1
+    }
+    cursor
+}
+
+func writeSocketHttp11WriterCrlf(out: Array<UInt8>, index: Int64): Int64 {
+    out[index] = UInt8(13)
+    out[index + 1] = UInt8(10)
+    index + 2
+}
+
+func writeSocketHttp11WriterStatusCode(out: Array<UInt8>, index: Int64, statusCode: Int64): Int64 {
+    out[index] = UInt8(statusCode / 100 + 48)
+    out[index + 1] = UInt8((statusCode / 10) % 10 + 48)
+    out[index + 2] = UInt8(statusCode % 10 + 48)
+    index + 3
 }
 
 func appendSocketHttp11WriterText(out: ArrayList<UInt8>, text: String): Unit {
-    for (b in text.toArray()) {
-        out.add(b)
+    var i: Int64 = 0
+    while (i < text.size) {
+        out.add(text[i])
+        i += 1
     }
+}
+
+func appendSocketHttp11WriterCrlf(out: ArrayList<UInt8>): Unit {
+    out.add(UInt8(13))
+    out.add(UInt8(10))
+}
+
+func appendSocketHttp11WriterStatusCode(out: ArrayList<UInt8>, statusCode: Int64): Unit {
+    out.add(UInt8(statusCode / 100 + 48))
+    out.add(UInt8((statusCode / 10) % 10 + 48))
+    out.add(UInt8(statusCode % 10 + 48))
 }
 
 func resolveSocketHttp11ReasonPhrase(statusCode: Int64, configured: String): String {

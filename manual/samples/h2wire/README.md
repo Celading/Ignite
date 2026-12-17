@@ -1,10 +1,12 @@
 # Ignite Sample: h2wire
 
-最小 H2 on-wire smoke 样例，专门用来验证两件事：
+Ignite 0800 的 H2 preview / compatibility smoke，分开验证三类事实：
 
-- `ctx.writer()` 在 TLS + ALPN 的 H2 路径下可以多次写出响应体
-- `sendFile(...)` 的大文件返回在 H2 路径下不依赖 `Transfer-Encoding`
-- 一旦本地 TLS/provider 路线稳定下来，可以直接挂上 `h2spec` 做额外 conformance smoke
+- 默认 TLS + ALPN compatibility 路径下的 `ctx.writer()` / `sendFile(...)`
+- 当前 native H2 的 flow-control、生命周期与 raw-wire fixtures
+- provider 稳定后可继续使用的 `h2spec` smoke 工位
+
+它不是浏览器兼容性证书。native H2 的准确公开边界见 [`../../docs-md/ig0800-preview.md`](../../docs-md/ig0800-preview.md)。
 
 ## 运行服务
 
@@ -14,7 +16,7 @@
 ./manual/samples/h2wire/run.sh
 ```
 
-如果你本地正好就是当前 Ignite 工作区，并且 `_helper/testdata/tls/server-cert-a.pem` / `server-key-a.pem` 存在，样例会默认使用它们。
+仓库自带仅用于测试的 `testdata/tls/server-cert-a.pem` / `server-key-a.pem`，样例会默认使用它们。
 否则请先设置：
 
 ```bash
@@ -46,6 +48,8 @@ curl -k --http2 -D - -o /tmp/ignite_h2_wire.out https://127.0.0.1:18444/file
 ./manual/samples/h2wire/guard_matrix.sh
 ```
 
+矩阵还需要通过 `IGNITE_SAMPLE_TLS_KEY_B` 提供第二把 PKCS#8 私钥。
+
 这条脚本会自动生成传统 RSA PEM（PKCS#1）副本，并对下面 4 个 case 只跑 `legacy_key_decode` diagnostic：
 
 - `key-a:pkcs8`
@@ -64,8 +68,10 @@ curl -k --http2 -D - -o /tmp/ignite_h2_wire.out https://127.0.0.1:18444/file
    - `cert decode`
    - `mainline build`
    legacy `key_decode` 仍保留，但只作为显式 diagnostic，不再是默认 staged path。
-3. 如果 guard 通过，再启动一个本地 TLS 服务，并先等待 listener-ready banner
-4. 然后再用 health probe / Node 内建 `http2` 客户端验证：
+3. 如果 guard 通过，先在 readiness 计时窗口外编译 attempt-local server，再启动本地 TLS 服务；
+   样例通过 `onStartupObserve(ready)` 写出 attempt-local ready file，脚本等待该标记，
+   不依赖可能缓冲的 stdout，也不用空 TCP 或 curl 连接消耗 TLS accept turn
+4. 然后直接用带超时的 Node 内建 `http2` 客户端完成真实 TLS/ALPN 验证：
    - ALPN 结果确实是 `h2`
    - `/stream` 没有 `Transfer-Encoding`
    - `/stream` 是多次 data event 到达，而不是单次整包
@@ -73,8 +79,8 @@ curl -k --http2 -D - -o /tmp/ignite_h2_wire.out https://127.0.0.1:18444/file
    - `/file` 的大响应体大小与 `content-length` 一致
 
 如果默认 guard 阶段就失败，说明当前 mainline-aligned TLS load path 还没有通过。
-如果 listener-ready banner 都没出现，并且 log 里带 `LISTEN_PERMISSION_DENIED`，那更像沙箱/宿主 bind 噪声，不是 TLS handshake blocker。
-如果 listener-ready banner 已出现，但第一次 `/health` TLS 握手就把服务打崩，那么当前更深 blocker 会继续缩到 `stdx.net.tls.TlsContext.createContext()` 这条 runtime seam。
+如果服务进程退出且 log 带 `LISTEN_PERMISSION_DENIED`，那更像沙箱/宿主 bind 噪声，不是 TLS handshake blocker。
+如果 Node/OpenSSL 报 `decryption failed or bad record mac`，同时服务端记录 `TLS peer alert received`，说明 bind、证书材料准备和客户端连接已经越过启动层，失败边界位于异构 TLS 1.3 握手/受保护记录互操作，不能用 JinguiSSL 自端互通结果替代。
 legacy `key_decode` diagnostic 仍然有用，但它现在只回答“旧 decode seam 会不会因为 key 形态不同而崩”，不再代表当前 mainline listener path。
 这条 smoke 路线当前保留下来的价值，正是把“本地 H2 on-wire 没闭”从口头判断变成分阶段、可重复的失败证据。
 
@@ -92,7 +98,7 @@ legacy `key_decode` diagnostic 仍然有用，但它现在只回答“旧 decode
 2. 再单独拉起 `h2wire` sample 服务
 3. 用 `h2spec` 对目标地址跑一组可配置的 smoke case
 
-当前默认只跑：
+当前兼容 smoke 默认只跑：
 
 ```text
 generic
@@ -102,6 +108,17 @@ generic
 
 - 把将来的 conformance 工位先接到样例上
 - 让后续稳定 TLS/provider 路线出现后，可以直接补跑 `h2spec`
+
+IG0900 的版本化 Tier 3 入口会显式选择无 section selector 的完整
+146-case profile，并要求固定 `h2spec v2.6.0`：
+
+```bash
+IGNITE_TEST_H2SPEC_BIN=/path/to/h2spec \
+  ./scripts/ci/run-tiered-tests.sh --tier 3
+```
+
+Tier 3 会为每次运行创建独立的 server/h2spec/JUnit/版本/命令证据目录；
+缺工具或版本不匹配都会失败，不会降级回 `generic`。
 
 如果你现在只是想检查 staged 命令长什么样，而不是立即执行：
 
@@ -113,22 +130,25 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `IGNITE_SAMPLE_TLS_CERT` | `_helper/testdata/tls/server-cert-a.pem` | TLS 证书路径 |
-| `IGNITE_SAMPLE_TLS_KEY` | `_helper/testdata/tls/server-key-a.pem` | TLS 私钥路径 |
-| `IGNITE_H2_FIXTURE_MULTIPLIER` | `64` | 响应体大小 = 4096 × 51B × multiplier。默认约 13 MiB |
+| `IGNITE_SAMPLE_TLS_CERT` | `testdata/tls/server-cert-a.pem` | TLS 证书路径 |
+| `IGNITE_SAMPLE_TLS_KEY` | `testdata/tls/server-key-a.pem` | TLS 私钥路径 |
+| `IGNITE_H2_FIXTURE_MULTIPLIER` | `run.sh: 64` / `h2spec smoke: 1` | 响应体大小 = 4096 × 51B × multiplier；一致性入口避免在 listen 前生成无关的大夹具 |
 | `IGNITE_SAMPLE_WRITE_TIMEOUT_SECS` | `30` | 服务端 writeTimeout 值（秒） |
-| `IGNITE_STDX_STATIC` | 自动探测 | 指向 `cj_stdx_*_llvm/static` |
+| `IGNITE_STDX_STATIC` | 自动探测 | 指向 `<platform>_<arch>_cjnative/static` |
 | `IGNITE_CJ_RUNTIME_LIB_DIR` | 自动探测 | 指向 Cangjie 运行时动态库目录 |
 | `IGNITE_H2_TLS_GUARD_STAGES` | `precheck,cert_decode,mainline_build` | TLS guard 阶段控制；`legacy_key_decode` 仅作显式 diagnostic |
 | `IGNITE_H2_TLS_GUARD_ONLY` | `0` | 仅跑 guard，不启动服务 |
 | `IGNITE_H2SPEC_BIN` | `h2spec` | h2spec 二进制路径 |
+| `IGNITE_H2SPEC_PROFILE` | `generic` | `generic` 或无 selector 的 `complete` |
 | `IGNITE_H2SPEC_SPECS` | `generic` | h2spec 要跑的 case 列表 |
+| `IGNITE_H2SPEC_OUTPUT_DIR` | 独立临时目录 | server、raw log 与 JUnit 证据目录，拒绝复用 |
 | `IGNITE_H2SPEC_SKIP_GUARD` | `0` | 跳过 guard 直接起服务 |
-| `IGNITE_H2SPEC_HOST` | `127.0.0.1` | h2spec 目标地址 |
+| `IGNITE_H2SPEC_HOST` | `localhost` | h2spec SNI/目标地址；样例仍 bind `127.0.0.1` |
 | `IGNITE_H2SPEC_PORT` | `18444` | h2spec 目标端口 |
 | `IGNITE_H2SPEC_PREPARE_ONLY` | `0` | 只打印 h2spec 命令，不实际执行 |
 | `IGNITE_H2SPEC_STRICT` | `0` | h2spec strict mode |
 | `IGNITE_H2SPEC_DRYRUN` | `0` | 只展示 h2spec case 列表 |
+| `IGNITE_H2SPEC_READY_ATTEMPTS` | `300` | 预编译完成后，等待 `onStartupObserve(ready)` 文件标记的 100ms 轮数；不建立 readiness TLS 连接 |
 | `IGNITE_STALL_DELAY_MS` | `35000` | stall 验证器：single 模式下客户端延迟读取的时间（ms） |
 | `IGNITE_STALL_PATH` | `/file` | stall 验证器：single 模式下请求路径 |
 | `IGNITE_STALL_CONCURRENCY` | `1` | stall 验证器：并发延迟请求数 |
@@ -143,6 +163,17 @@ IGNITE_H2SPEC_PREPARE_ONLY=1 ./manual/samples/h2wire/h2spec_smoke.sh
 
 新增的 `verify_window_update_stall.mjs` 用于有界复现 H2 大响应在客户端延迟读取时的 WINDOW_UPDATE stall / write-timeout 行为。
 脚本默认跑一个小矩阵，也支持 `single` 模式精确指定 `path + delay + concurrency`。
+
+### issue #9 继承 blocker 与 native H2 guardrail
+
+GitCode issue #9 指向的是 stdx H2 flow-control 路径：当 connection-level window 不足时，DATA frame 可能已经从发送队列移出，但 `writeFrame` 因窗口不足没有真正写出，随后 frame 没有被重新入队；如果 stream budget 又被提前扣减，就会造成服务端、客户端和队列状态不一致。Ignite 的 native H2 writer 必须把这条作为 hard guardrail，而不是把 `writeTimeout` 调大当修复。
+
+当前 native H2 writer 的 non-loss invariant 是：
+
+- DATA frame 不能在 connection window 和 stream window 都可覆盖前永久出队；
+- 如果 connection budget 不足，frame 必须原子地 requeue / park，并可被 WINDOW_UPDATE 唤醒；
+- stream budget 不能在 frame 未保留、未重试、也未真实写出时提前扣减；
+- 当前 `JinguiAcceptedTransportH2FlowBudgetModel` 只证明模型级预算不乱扣，不等于浏览器 replay、h2spec 或生产 H2 runtime 已关闭。
 
 原理：
 1. 发送 HTTP/2 请求到 `/file` 或 `/stream`

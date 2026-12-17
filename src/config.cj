@@ -58,6 +58,7 @@ public enum BannerColorMode <: Equatable<BannerColorMode> & ToString {
         }
     }
 }
+
 public struct Config {
     public var appName: String = "Ignite"
     /// 应用版本，用于启动 Banner 标题；空则显示框架版本。Banner 始终输出，不可关闭。
@@ -74,6 +75,9 @@ public struct Config {
     public var readHeaderTimeout: Duration = Duration.second * 10
     public var idleTimeout: Duration = Duration.second * 120
 
+    /// Maximum live accepted TCP connections per native listener, including TLS
+    /// handshakes and keep-alive connections. Excess sockets close before dispatch.
+    /// This is not an H2 stream/handler limit or a stdx/custom-engine guarantee.
     public var concurrency: Int64 = 256 * 1024
 
     public var enableSwagger: Bool = false
@@ -109,16 +113,95 @@ public struct Config {
     public var tlsKeyFile: String = ""
     /// 为 true 时启用 jinguiSSL TLS precheck；为 false 时仅使用 stdx TLS 构造路径（保留回退能力）。
     public var enableTlsPrecheck: Bool = true
-    /// 服务器端传输后端偏好；默认留空，保持稳定默认路径。
+    /// 兼容服务器后端 hint；仅在 serverBackendPolicy 为 Auto 时参与选择。
+    /// `stdx-default` 可显式回滚；`native-h1` 配合 allowExperimentalServerBackend 可试用 native TLS。
     public var serverPreferredBackendHint: String = ""
-    /// 服务器端是否允许实验性后端参与选路；默认 false。
+    /// 服务器端是否允许实验性后端参与选路；当前主要用于显式启用 native TLS。
     public var allowExperimentalServerBackend: Bool = false
+    /// 类型化后端策略；Auto 继续兼容 serverPreferredBackendHint。
+    public var serverBackendPolicy: ServerBackendPolicy = ServerBackendPolicy.Auto
+    /// 为 true 时构造完整的每请求 IoDriver 事件；默认热路径只保留轻量选择字段。
+    public var enableIoDriverRequestDiagnostics: Bool = false
 
     public var allowRouteOverwrite: Bool = false
 
     public var enableSwaggerCache: Bool = true
 
     public var jsonEncoder: ?JsonEncoder = None
+
+    public init(
+        maxRequestBodySize!: Int64,
+        appName!: String = "Ignite",
+        appVersion!: String = "",
+        serverHeader!: String = "Ignite",
+        strictRouting!: Bool = false,
+        caseSensitive!: Bool = false,
+        readTimeout!: Duration = Duration.second * 30,
+        writeTimeout!: Duration = Duration.second * 30,
+        concurrency!: Int64 = 256 * 1024,
+        enableSwagger!: Bool = false,
+        swaggerPath!: String = "/swagger",
+        swaggerUICssUrl!: String = "",
+        swaggerUIJsUrl!: String = "",
+        enablePrintSwaggerUrl!: Bool = true,
+        enablePrintRoutes!: Bool = false,
+        enableBannerSignature!: Bool = true,
+        startupNetworkMode!: api2.StartupNetworkMode = api2.StartupNetworkMode.AutoSingle,
+        startupNetworkInterface!: String = "",
+        enableNetworkChangeNotice!: Bool = true,
+        bannerStyle!: BannerStyle = BannerStyle.Classic,
+        bannerColorMode!: BannerColorMode = BannerColorMode.Color,
+        bannerExtraTags!: Array<String> = [],
+        bannerMaxTagLines!: Int64 = 2,
+        kmode!: Bool = false,
+        kmodePanicHandler!: ?KModePanicHandler = None,
+        tlsCertFile!: String = "",
+        tlsKeyFile!: String = "",
+        enableTlsPrecheck!: Bool = true,
+        allowRouteOverwrite!: Bool = false,
+        enableSwaggerCache!: Bool = true,
+        jsonEncoder!: ?JsonEncoder = None,
+        serverPreferredBackendHint!: String = "",
+        allowExperimentalServerBackend!: Bool = false,
+        serverBackendPolicy!: ServerBackendPolicy = ServerBackendPolicy.Auto,
+        enableIoDriverRequestDiagnostics!: Bool = false
+    ) {
+        this.appName = appName
+        this.appVersion = appVersion
+        this.serverHeader = serverHeader
+        this.strictRouting = strictRouting
+        this.caseSensitive = caseSensitive
+        this.bodyLimit = maxRequestBodySize
+        this.readTimeout = readTimeout
+        this.writeTimeout = writeTimeout
+        this.concurrency = concurrency
+        this.enableSwagger = enableSwagger
+        this.swaggerPath = swaggerPath
+        this.swaggerUICssUrl = swaggerUICssUrl
+        this.swaggerUIJsUrl = swaggerUIJsUrl
+        this.enablePrintSwaggerUrl = enablePrintSwaggerUrl
+        this.enablePrintRoutes = enablePrintRoutes
+        this.enableBannerSignature = enableBannerSignature
+        this.startupNetworkMode = startupNetworkMode
+        this.startupNetworkInterface = startupNetworkInterface
+        this.enableNetworkChangeNotice = enableNetworkChangeNotice
+        this.bannerStyle = bannerStyle
+        this.bannerColorMode = bannerColorMode
+        this.bannerExtraTags = bannerExtraTags
+        this.bannerMaxTagLines = bannerMaxTagLines
+        this.kmode = kmode
+        this.kmodePanicHandler = kmodePanicHandler
+        this.tlsCertFile = tlsCertFile
+        this.tlsKeyFile = tlsKeyFile
+        this.enableTlsPrecheck = enableTlsPrecheck
+        this.serverPreferredBackendHint = serverPreferredBackendHint
+        this.allowExperimentalServerBackend = allowExperimentalServerBackend
+        this.serverBackendPolicy = serverBackendPolicy
+        this.enableIoDriverRequestDiagnostics = enableIoDriverRequestDiagnostics
+        this.allowRouteOverwrite = allowRouteOverwrite
+        this.enableSwaggerCache = enableSwaggerCache
+        this.jsonEncoder = jsonEncoder
+    }
 
     public init(
         appName!: String = "Ignite",
@@ -153,7 +236,9 @@ public struct Config {
         enableSwaggerCache!: Bool = true,
         jsonEncoder!: ?JsonEncoder = None,
         serverPreferredBackendHint!: String = "",
-        allowExperimentalServerBackend!: Bool = false
+        allowExperimentalServerBackend!: Bool = false,
+        serverBackendPolicy!: ServerBackendPolicy = ServerBackendPolicy.Auto,
+        enableIoDriverRequestDiagnostics!: Bool = false
     ) {
         this.appName = appName
         this.appVersion = appVersion
@@ -185,6 +270,8 @@ public struct Config {
         this.enableTlsPrecheck = enableTlsPrecheck
         this.serverPreferredBackendHint = serverPreferredBackendHint
         this.allowExperimentalServerBackend = allowExperimentalServerBackend
+        this.serverBackendPolicy = serverBackendPolicy
+        this.enableIoDriverRequestDiagnostics = enableIoDriverRequestDiagnostics
         this.allowRouteOverwrite = allowRouteOverwrite
         this.enableSwaggerCache = enableSwaggerCache
         this.jsonEncoder = jsonEncoder

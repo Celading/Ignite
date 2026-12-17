@@ -7,23 +7,67 @@ import std.io.InputStream
 // ── ClientResponse ──
 
 public class ClientResponse {
-    let _resp: HttpResponse
+    let _status: UInt16
+    let _headerFields: ArrayList<(String, String)>
+    var _compatHeaders: ?HttpHeaders
+    let _body: InputStream
+    let _closeHook: ?(() -> Unit)
     var _bodyCache: ?Array<UInt8> = None
+    var _closed: Bool = false
 
     public init(resp: HttpResponse) {
-        _resp = resp
+        _status = resp.status
+        _headerFields = cloneClientResponseHeaderFields(resp.headers)
+        _compatHeaders = Some(resp.headers)
+        _body = resp.body
+        _closeHook = None
+    }
+
+    init(
+        status: UInt16,
+        headers: HttpHeaders,
+        body: InputStream,
+        closeHook!: ?(() -> Unit) = None
+    ) {
+        _status = status
+        _headerFields = cloneClientResponseHeaderFields(headers)
+        _compatHeaders = Some(headers)
+        _body = body
+        _closeHook = closeHook
+    }
+
+    /// Builds an Ignite client response from provider-independent flattened
+    /// header fields while preserving duplicate field order.
+    public init(
+        status: UInt16,
+        headerFields: Array<(String, String)>,
+        body: InputStream,
+        closeHook!: ?(() -> Unit) = None
+    ) {
+        _status = status
+        _headerFields = cloneClientResponseHeaderFields(headerFields)
+        _compatHeaders = None
+        _body = body
+        _closeHook = closeHook
     }
 
     public prop status: UInt16 {
-        get() { _resp.status }
+        get() { _status }
     }
 
     public prop headers: HttpHeaders {
-        get() { _resp.headers }
+        get() {
+            if (let Some(compatibility) <- _compatHeaders) {
+                return compatibility
+            }
+            let compatibility = materializeClientResponseHeaders(_headerFields)
+            _compatHeaders = Some(compatibility)
+            compatibility
+        }
     }
 
     public func isOk(): Bool {
-        let s = Int64(_resp.status)
+        let s = Int64(_status)
         s >= 200 && s < 300
     }
 
@@ -40,7 +84,7 @@ public class ClientResponse {
     /// If you need repeatable access to the body content, use `bodyBytes()`
     /// instead, which caches on first read.
     public func bodyStream(): InputStream {
-        _resp.body
+        _body
     }
 
     /// Returns the response body as a decoded UTF-8 `String`.
@@ -73,7 +117,7 @@ public class ClientResponse {
         let tmp = Array<UInt8>(16384, repeat: 0)
         var totalSize: Int64 = 0
         while (true) {
-            let n = _resp.body.read(tmp)
+            let n = _body.read(tmp)
             if (n <= 0) { break }
             let chunk = Array<UInt8>(n, repeat: 0)
             for (i in 0..n) {
@@ -93,6 +137,7 @@ public class ClientResponse {
         }
 
         _bodyCache = arr
+        close()
         arr
     }
 
@@ -101,15 +146,41 @@ public class ClientResponse {
     }
 
     public func header(name: String): ?String {
-        _resp.headers.getFirst(name)
+        if (let Some(compatibility) <- _compatHeaders) {
+            return compatibility.getFirst(name)
+        }
+        let normalized = name.trimAscii().toAsciiLower()
+        for ((candidateName, value) in _headerFields) {
+            if (candidateName.trimAscii().toAsciiLower() == normalized) {
+                return Some(value)
+            }
+        }
+        None
     }
 
     public func headerValues(name: String): ArrayList<String> {
         let list = ArrayList<String>()
-        for (v in _resp.headers.get(name)) {
-            list.add(v)
+        if (let Some(compatibility) <- _compatHeaders) {
+            for (value in compatibility.get(name)) {
+                list.add(value)
+            }
+            return list
+        }
+        let normalized = name.trimAscii().toAsciiLower()
+        for ((candidateName, value) in _headerFields) {
+            if (candidateName.trimAscii().toAsciiLower() == normalized) {
+                list.add(value)
+            }
         }
         list
+    }
+
+    func appendHeader(name: String, value: String): Unit {
+        if (let Some(compatibility) <- _compatHeaders) {
+            compatibility.add(name, value)
+            return
+        }
+        _headerFields.add((name, value))
     }
 
     /// Returns the observe snapshot parsed from response headers.
@@ -196,10 +267,28 @@ public class ClientResponse {
     /// by `discard()` — they read from headers, not from the body stream.
     public func discard(): Unit {
         let tmp = Array<UInt8>(16384, repeat: 0)
-        while (true) {
-            if (_resp.body.read(tmp) <= 0) {
-                break
+        try {
+            while (true) {
+                if (_body.read(tmp) <= 0) {
+                    break
+                }
             }
+        } finally {
+            close()
+        }
+    }
+
+    /// Releases transport resources without requiring the response body to be drained.
+    ///
+    /// Native Ignite transports use this to close the owned socket. The current
+    /// stdx-backed response adapter keeps its historical drain-based behavior.
+    public func close(): Unit {
+        if (_closed) {
+            return
+        }
+        _closed = true
+        if (let Some(hook) <- _closeHook) {
+            hook()
         }
     }
 
@@ -230,6 +319,38 @@ public class ClientResponse {
         }
         fallback
     }
+}
+
+func cloneClientResponseHeaderFields(
+    headers: HttpHeaders
+): ArrayList<(String, String)> {
+    let fields = ArrayList<(String, String)>()
+    for ((name, values) in headers) {
+        for (value in values) {
+            fields.add((name, value))
+        }
+    }
+    fields
+}
+
+func cloneClientResponseHeaderFields(
+    headerFields: Array<(String, String)>
+): ArrayList<(String, String)> {
+    let fields = ArrayList<(String, String)>()
+    for ((name, value) in headerFields) {
+        fields.add((name, value))
+    }
+    fields
+}
+
+func materializeClientResponseHeaders(
+    headerFields: ArrayList<(String, String)>
+): HttpHeaders {
+    let headers = HttpHeaders()
+    for ((name, value) in headerFields) {
+        headers.add(name, value)
+    }
+    headers
 }
 
 func parseDecimalInt64(value: String, fallback: Int64): Int64 {

@@ -118,6 +118,24 @@ public func buildSocketHttp11RequestBodyPlan(
     head: SocketHttp11RequestHead,
     tail: Array<UInt8>
 ): SocketHttp11RequestBodyPlan {
+    var hasFramingHeader = false
+    for (header in head.headers) {
+        if (header.name == "transfer-encoding" || header.name == "content-length") {
+            hasFramingHeader = true
+            break
+        }
+    }
+    if (!hasFramingHeader) {
+        return SocketHttp11RequestBodyPlan(
+            SocketHttp11RequestBodyFraming.Bodyless,
+            0,
+            0,
+            false,
+            false,
+            Array<UInt8>(0, repeat: 0),
+            tail
+        )
+    }
     let transferEncodingTokens = collectSocketHttp11BodyCommaTokens(head, "transfer-encoding")
     let contentLengthValues = collectSocketHttp11BodyHeaderValues(head, "content-length")
 

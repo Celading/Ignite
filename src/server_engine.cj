@@ -22,2231 +22,24 @@ import jinguissl.live.{
     contractPlanHttpServerAttachRequest
 }
 
-public class ServerTransportTouchpoint {
-    public let candidateOrder: String
-    public let blockedCandidates: String
-    public let selectedBackend: String
-    public let selectedReason: String
-    public let providerId: String
-    public let publicPath: String
-    public let riskLevel: String
-    public let tlsEnabled: Bool
-    public let fallbackReason: String
-
-    public init(
-        candidateOrder: String,
-        blockedCandidates: String,
-        selectedBackend: String,
-        selectedReason: String,
-        providerId: String,
-        publicPath: String,
-        riskLevel: String,
-        tlsEnabled: Bool,
-        fallbackReason: String
-    ) {
-        this.candidateOrder = candidateOrder
-        this.blockedCandidates = blockedCandidates
-        this.selectedBackend = selectedBackend
-        this.selectedReason = selectedReason
-        this.providerId = providerId
-        this.publicPath = publicPath
-        this.riskLevel = riskLevel
-        this.tlsEnabled = tlsEnabled
-        this.fallbackReason = fallbackReason
+func serverEngineTextContains(text: String, target: String): Bool {
+    if (target.size == 0) {
+        return true
     }
-
-    public func toJson(): String {
-        #"{"candidateOrder":"# + "\"" + serverEscapeJson(candidateOrder) + "\"" +
-        #","blockedCandidates":"# + "\"" + serverEscapeJson(blockedCandidates) + "\"" +
-        #","selectedBackend":"# + "\"" + serverEscapeJson(selectedBackend) + "\"" +
-        #","selectedReason":"# + "\"" + serverEscapeJson(selectedReason) + "\"" +
-        #","providerId":"# + "\"" + serverEscapeJson(providerId) + "\"" +
-        #","publicPath":"# + "\"" + serverEscapeJson(publicPath) + "\"" +
-        #","riskLevel":"# + "\"" + serverEscapeJson(riskLevel) + "\"" +
-        #","tlsEnabled":"# + serverBoolToJson(tlsEnabled) +
-        #","fallbackReason":"# + "\"" + serverEscapeJson(fallbackReason) + "\"" +
-        #"}"#
+    if (text.size < target.size) {
+        return false
     }
+    (text.indexOf(target)).isSome()
 }
 
-public class ServerStartupObserveEvent {
-    public let phase: String
-    public let addr: String
-    public let port: UInt16
-    public let scheme: String
-    public let tlsEnabled: Bool
-    public let transportTouchpoint: ?ServerTransportTouchpoint
-    public let jinguiAttachResultSnapshot: ?ServerJinguiHttpServerAttachResultSnapshot
-    public let failureStage: String
-    public let failureCode: String
-    public let igniteErrorCode: String
-    public let failureSource: String
-    public let hint: String
-    public let message: String
-
-    public init(
-        phase: String,
-        addr: String,
-        port: UInt16,
-        scheme: String,
-        tlsEnabled: Bool,
-        transportTouchpoint!: ?ServerTransportTouchpoint = None,
-        jinguiAttachResultSnapshot!: ?ServerJinguiHttpServerAttachResultSnapshot = None,
-        failureStage!: String = "-",
-        failureCode!: String = "-",
-        igniteErrorCode!: String = "-",
-        failureSource!: String = "-",
-        hint!: String = "-",
-        message!: String = ""
-    ) {
-        this.phase = phase
-        this.addr = addr
-        this.port = port
-        this.scheme = scheme
-        this.tlsEnabled = tlsEnabled
-        this.transportTouchpoint = transportTouchpoint
-        this.jinguiAttachResultSnapshot = jinguiAttachResultSnapshot
-        this.failureStage = failureStage
-        this.failureCode = failureCode
-        this.igniteErrorCode = igniteErrorCode
-        this.failureSource = failureSource
-        this.hint = hint
-        this.message = message
+func serverEngineTextStartsWith(text: String, prefix: String): Bool {
+    if (prefix.size == 0) {
+        return true
     }
-
-    public func toJson(): String {
-        let touchpointJson = if (let Some(touchpoint) <- transportTouchpoint) {
-            touchpoint.toJson()
-        } else {
-            "null"
-        }
-        let jinguiAttachJson = if (
-            let Some(snapshot) <- jinguiAttachResultSnapshot
-        ) {
-            snapshot.toJson()
-        } else {
-            "null"
-        }
-        #"{"phase":"# + "\"" + serverEscapeJson(phase) + "\"" +
-        #","addr":"# + "\"" + serverEscapeJson(addr) + "\"" +
-        #","port":"# + "${port}" +
-        #","scheme":"# + "\"" + serverEscapeJson(scheme) + "\"" +
-        #","tlsEnabled":"# + serverBoolToJson(tlsEnabled) +
-        #","failureStage":"# + "\"" + serverEscapeJson(failureStage) + "\"" +
-        #","failureCode":"# + "\"" + serverEscapeJson(failureCode) + "\"" +
-        #","igniteErrorCode":"# + "\"" + serverEscapeJson(igniteErrorCode) + "\"" +
-        #","failureSource":"# + "\"" + serverEscapeJson(failureSource) + "\"" +
-        #","hint":"# + "\"" + serverEscapeJson(hint) + "\"" +
-        #","message":"# + "\"" + serverEscapeJson(message) + "\"" +
-        #","transportTouchpoint":"# + touchpointJson +
-        #","jinguiAttachResultSnapshot":"# + jinguiAttachJson +
-        #"}"#
+    if (text.size < prefix.size) {
+        return false
     }
-}
-
-public type ServerStartupObserveHook = (ServerStartupObserveEvent) -> Unit
-public type ServerPreparedTlsMaterialLoader = () -> api2.PreparedHttpServerTlsMaterial
-public type ServerJinguiAcceptedTransportSessionHook =
-    (ServerJinguiAcceptedTransportSessionSnapshot) -> Unit
-public type ServerJinguiAcceptedTransportAttachedSessionReadyHook =
-    (ContractHttpServerAcceptedTransportSession) -> Unit
-public type ServerJinguiAcceptedTransportAttachedSessionEncodedRequestRecordsBuilder =
-    (ContractHttpServerAcceptedTransportSession) -> Array<Array<Byte>>
-public type ServerJinguiAcceptedTransportAttachedSessionEncodedRequestWireFragmentsBuilder =
-    (ContractHttpServerAcceptedTransportSession) -> Array<Array<Byte>>
-
-public class ServerJinguiHttpServerAttachResultSnapshot {
-    public let tlsVersion: String
-    public let cipherSuite: String
-    public let negotiatedAlpn: String
-    public let requestedServerName: String
-    public let acknowledgedServerName: Bool
-    public let secureSessionReady: Bool
-    public let attachSurface: String
-
-    public init(
-        tlsVersion: String,
-        cipherSuite: String,
-        negotiatedAlpn: String,
-        requestedServerName: String,
-        acknowledgedServerName: Bool,
-        secureSessionReady: Bool,
-        attachSurface: String
-    ) {
-        this.tlsVersion = tlsVersion
-        this.cipherSuite = cipherSuite
-        this.negotiatedAlpn = negotiatedAlpn
-        this.requestedServerName = requestedServerName
-        this.acknowledgedServerName = acknowledgedServerName
-        this.secureSessionReady = secureSessionReady
-        this.attachSurface = attachSurface
-    }
-
-    public func toJson(): String {
-        #"{"tlsVersion":"# + "\"" + serverEscapeJson(tlsVersion) + "\"" +
-        #","cipherSuite":"# + "\"" + serverEscapeJson(cipherSuite) + "\"" +
-        #","negotiatedAlpn":"# + "\"" + serverEscapeJson(negotiatedAlpn) + "\"" +
-        #","requestedServerName":"# + "\"" + serverEscapeJson(requestedServerName) + "\"" +
-        #","acknowledgedServerName":"# + serverBoolToJson(acknowledgedServerName) +
-        #","secureSessionReady":"# + serverBoolToJson(secureSessionReady) +
-        #","attachSurface":"# + "\"" + serverEscapeJson(attachSurface) + "\"" +
-        #"}"#
-    }
-}
-
-public func buildServerJinguiHttpServerAttachResultSnapshot(
-    attachResult: ContractHttpServerAttachResult
-): ServerJinguiHttpServerAttachResultSnapshot {
-    ServerJinguiHttpServerAttachResultSnapshot(
-        attachResult.tlsVersion.toString(),
-        attachResult.cipherSuite,
-        attachResult.negotiatedAlpn,
-        attachResult.requestedServerName,
-        attachResult.acknowledgedServerName,
-        attachResult.secureSessionReady,
-        attachResult.attachSurface
-    )
-}
-
-public class ServerJinguiAcceptedTransportDescriptorSnapshot {
-    public let transportId: String
-    public let transportKind: String
-    public let localEndpoint: String
-    public let remoteEndpoint: String
-
-    public init(
-        transportId: String,
-        transportKind: String,
-        localEndpoint: String,
-        remoteEndpoint: String
-    ) {
-        this.transportId = transportId
-        this.transportKind = transportKind
-        this.localEndpoint = localEndpoint
-        this.remoteEndpoint = remoteEndpoint
-    }
-
-    public func toJson(): String {
-        #"{"transportId":"# + "\"" + serverEscapeJson(transportId) + "\"" +
-        #","transportKind":"# + "\"" + serverEscapeJson(transportKind) + "\"" +
-        #","localEndpoint":"# + "\"" + serverEscapeJson(localEndpoint) + "\"" +
-        #","remoteEndpoint":"# + "\"" + serverEscapeJson(remoteEndpoint) + "\"" +
-        #"}"#
-    }
-}
-
-public func buildServerJinguiAcceptedTransportDescriptorSnapshot(
-    transport: ContractAcceptedTransportDescriptor
-): ServerJinguiAcceptedTransportDescriptorSnapshot {
-    ServerJinguiAcceptedTransportDescriptorSnapshot(
-        transport.transportId,
-        transport.transportKind,
-        transport.localEndpoint,
-        transport.remoteEndpoint
-    )
-}
-
-public class ServerJinguiAcceptedTransportSessionSnapshot {
-    public let transport: ServerJinguiAcceptedTransportDescriptorSnapshot
-    public let status: String
-    public let jinguiAttachResultSnapshot: ServerJinguiHttpServerAttachResultSnapshot
-    public let secureSessionReady: Bool
-    public let recordChannelVersion: String
-    public let closeReason: String
-
-    public init(
-        transport: ServerJinguiAcceptedTransportDescriptorSnapshot,
-        status: String,
-        jinguiAttachResultSnapshot: ServerJinguiHttpServerAttachResultSnapshot,
-        secureSessionReady: Bool,
-        recordChannelVersion: String,
-        closeReason: String
-    ) {
-        this.transport = transport
-        this.status = status
-        this.jinguiAttachResultSnapshot = jinguiAttachResultSnapshot
-        this.secureSessionReady = secureSessionReady
-        this.recordChannelVersion = recordChannelVersion
-        this.closeReason = closeReason
-    }
-
-    public func toJson(): String {
-        #"{"transport":"# + transport.toJson() +
-        #","status":"# + "\"" + serverEscapeJson(status) + "\"" +
-        #","jinguiAttachResultSnapshot":"# + jinguiAttachResultSnapshot.toJson() +
-        #","secureSessionReady":"# + serverBoolToJson(secureSessionReady) +
-        #","recordChannelVersion":"# + "\"" + serverEscapeJson(recordChannelVersion) + "\"" +
-        #","closeReason":"# + "\"" + serverEscapeJson(closeReason) + "\"" +
-        #"}"#
-    }
-}
-
-public func buildServerJinguiAcceptedTransportSessionSnapshot(
-    session: ContractHttpServerAcceptedTransportSession
-): ServerJinguiAcceptedTransportSessionSnapshot {
-    ServerJinguiAcceptedTransportSessionSnapshot(
-        buildServerJinguiAcceptedTransportDescriptorSnapshot(session.transport),
-        session.status.toString(),
-        buildServerJinguiHttpServerAttachResultSnapshot(session.result),
-        session.secureSessionReady,
-        session.recordChannel.version.toString(),
-        session.closeReason
-    )
-}
-
-func serverJinguiAcceptedTransportLogicalRequestPathOnly(target: String): String {
-    if (let Some(queryIndex) <- target.indexOf("?")) {
-        return target[..queryIndex]
-    }
-    target
-}
-
-func serverJinguiAcceptedTransportLogicalRequestQueryString(
-    target: String
-): String {
-    if (let Some(queryIndex) <- target.indexOf("?")) {
-        if (queryIndex + 1 >= target.size) {
-            return ""
-        }
-        return target[queryIndex + 1..target.size]
-    }
-    ""
-}
-
-func serverJinguiAcceptedTransportReadQueryValue(
-    queryString: String,
-    key: String
-): ?String {
-    let trimmed = queryString.trimAscii()
-    if (trimmed.size == 0) {
-        return None
-    }
-    let parts = trimmed.split("&")
-    for (part in parts) {
-        let kv = part.split("=", 2)
-        if (kv.size >= 1) {
-            let candidateKey = kv[0].trimAscii()
-            if (candidateKey == key) {
-                if (kv.size == 2) {
-                    return Some(kv[1])
-                }
-                return Some("")
-            }
-        }
-    }
-    None
-}
-
-func buildServerJinguiAcceptedTransportLogicalRequestHeadersWithAuthority(
-    authority: String,
-    headers: ?HttpHeaders
-): HttpHeaders {
-    let out = if (let Some(value) <- headers) {
-        cloneServerEngineHeaders(value)
-    } else {
-        HttpHeaders()
-    }
-    if (authority.size > 0) {
-        let existingHost = out.getFirst("host") ?? ""
-        if (existingHost.size == 0) {
-            out.add("host", authority)
-        }
-    }
-    out
-}
-
-public class ServerJinguiAcceptedTransportH2PseudoHeaders {
-    public let method: String
-    public let path: String
-    public let authority: String
-
-    public init(
-        method: String,
-        path: String,
-        authority!: String = ""
-    ) {
-        this.method = method
-        this.path = path
-        this.authority = authority
-    }
-}
-
-public class ServerJinguiAcceptedTransportLogicalRequest {
-    public let method: String
-    public let path: String
-    public let urlString: String
-    public let versionString: String
-    public let headers: HttpHeaders
-    public let bodyBytes: Array<UInt8>
-    public let queryString: String
-
-    public init(
-        method: String,
-        path: String,
-        urlString!: String = "",
-        versionString!: String = "h2",
-        headers!: ?HttpHeaders = None,
-        bodyBytes!: Array<UInt8> = []
-    ) {
-        let resolvedUrlString = if (urlString.size > 0) {
-            urlString
-        } else {
-            path
-        }
-        let resolvedPathTarget = if (path.size > 0) {
-            path
-        } else {
-            resolvedUrlString
-        }
-        this.method = method
-        this.path =
-            serverJinguiAcceptedTransportLogicalRequestPathOnly(
-                resolvedPathTarget
-            )
-        this.urlString = resolvedUrlString
-        this.versionString = if (versionString.size > 0) {
-            versionString
-        } else {
-            "h2"
-        }
-        this.headers = if (let Some(value) <- headers) {
-            cloneServerEngineHeaders(value)
-        } else {
-            HttpHeaders()
-        }
-        this.bodyBytes = cloneServerEngineUInt8Array(bodyBytes)
-        this.queryString =
-            serverJinguiAcceptedTransportLogicalRequestQueryString(
-                resolvedUrlString
-            )
-    }
-}
-
-public func buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
-    pseudoHeaders: ServerJinguiAcceptedTransportH2PseudoHeaders,
-    headers!: ?HttpHeaders = None,
-    bodyBytes!: Array<UInt8> = []
-): ServerJinguiAcceptedTransportLogicalRequest {
-    let projectedHeaders =
-        buildServerJinguiAcceptedTransportLogicalRequestHeadersWithAuthority(
-            pseudoHeaders.authority,
-            headers
-        )
-    ServerJinguiAcceptedTransportLogicalRequest(
-        pseudoHeaders.method,
-        pseudoHeaders.path,
-        urlString: pseudoHeaders.path,
-        versionString: "h2",
-        headers: Some(projectedHeaders),
-        bodyBytes: bodyBytes
-    )
-}
-
-func serverJinguiAcceptedTransportH2FieldNameIsPseudo(name: String): Bool {
-    let runes = name.toRuneArray()
-    runes.size > 0 && runes[0] == r':'
-}
-
-public func buildServerJinguiAcceptedTransportH2PseudoHeadersFromDecodedHeaderFields(
-    headerFields: Array<JinguiAcceptedTransportH2DecodedHeaderField>
-): ServerJinguiAcceptedTransportH2PseudoHeaders {
-    var method = ""
-    var path = ""
-    var authority = ""
-    for (field in headerFields) {
-        if (field.name == ":method") {
-            method = field.value
-            continue
-        }
-        if (field.name == ":path") {
-            path = field.value
-            continue
-        }
-        if (field.name == ":authority") {
-            authority = field.value
-            continue
-        }
-        if (field.name == ":scheme") {
-            continue
-        }
-        if (serverJinguiAcceptedTransportH2FieldNameIsPseudo(field.name)) {
-            throw Exception(
-                "H2 decoded header-field projection does not support pseudo header `${field.name}` in this bounded seam"
-            )
-        }
-    }
-    if (method.size == 0) {
-        throw Exception(
-            "H2 decoded header-field projection requires `:method` in this bounded seam"
-        )
-    }
-    if (path.size == 0) {
-        throw Exception(
-            "H2 decoded header-field projection requires `:path` in this bounded seam"
-        )
-    }
-    ServerJinguiAcceptedTransportH2PseudoHeaders(
-        method,
-        path,
-        authority: authority
-    )
-}
-
-public func buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderFields(
-    headerFields: Array<JinguiAcceptedTransportH2DecodedHeaderField>,
-    bodyBytes!: Array<UInt8> = []
-): ServerJinguiAcceptedTransportLogicalRequest {
-    let pseudoHeaders =
-        buildServerJinguiAcceptedTransportH2PseudoHeadersFromDecodedHeaderFields(
-            headerFields
-        )
-    let headers = HttpHeaders()
-    for (field in headerFields) {
-        if (
-            field.name == ":method" ||
-            field.name == ":path" ||
-            field.name == ":authority" ||
-            field.name == ":scheme"
-        ) {
-            continue
-        }
-        if (serverJinguiAcceptedTransportH2FieldNameIsPseudo(field.name)) {
-            throw Exception(
-                "H2 decoded header-field logical-request projection does not support pseudo header `${field.name}` in this bounded seam"
-            )
-        }
-        headers.add(field.name, field.value)
-    }
-    buildServerJinguiAcceptedTransportLogicalRequestFromH2PseudoHeaders(
-        pseudoHeaders,
-        headers: Some(headers),
-        bodyBytes: bodyBytes
-    )
-}
-
-public func buildServerJinguiAcceptedTransportH2PseudoHeadersFromHeaderBlock(
-    headerBlock: JinguiAcceptedTransportH2HeaderBlockSnapshot
-): ServerJinguiAcceptedTransportH2PseudoHeaders {
-    buildServerJinguiAcceptedTransportH2PseudoHeadersFromDecodedHeaderFields(
-        parseJinguiAcceptedTransportH2HeaderFields(headerBlock)
-    )
-}
-
-public func buildServerJinguiAcceptedTransportLogicalRequestFromH2HeaderBlock(
-    headerBlock: JinguiAcceptedTransportH2HeaderBlockSnapshot,
-    bodyBytes!: Array<UInt8> = []
-): ServerJinguiAcceptedTransportLogicalRequest {
-    buildServerJinguiAcceptedTransportLogicalRequestFromDecodedH2HeaderFields(
-        parseJinguiAcceptedTransportH2HeaderFields(headerBlock),
-        bodyBytes: bodyBytes
-    )
-}
-
-public class ServerJinguiAcceptedTransportTls13ClientHelloCapture {
-    public let encodedClientHello: Array<Byte>
-    public let consumedRecordCount: Int64
-    public let consumedRecordWireByteCount: Int64
-
-    public init(
-        encodedClientHello: Array<Byte>,
-        consumedRecordCount: Int64,
-        consumedRecordWireByteCount: Int64
-    ) {
-        if (
-            encodedClientHello.size == 0 ||
-            consumedRecordCount <= 0 ||
-            consumedRecordWireByteCount <= 0
-        ) {
-            throw Exception(
-                "accepted-socket TLS client-hello capture fields are invalid"
-            )
-        }
-        this.encodedClientHello = cloneServerEngineByteWindow(
-            encodedClientHello,
-            0,
-            encodedClientHello.size
-        )
-        this.consumedRecordCount = consumedRecordCount
-        this.consumedRecordWireByteCount = consumedRecordWireByteCount
-    }
-}
-
-public class ServerJinguiAcceptedTransportSocketAttachedSessionResult {
-    public let capture: ServerJinguiAcceptedTransportTls13ClientHelloCapture
-    public let session: ContractHttpServerAcceptedTransportSession
-    public let readySnapshot: ServerJinguiAcceptedTransportSessionSnapshot
-
-    public init(
-        capture: ServerJinguiAcceptedTransportTls13ClientHelloCapture,
-        session: ContractHttpServerAcceptedTransportSession,
-        readySnapshot: ServerJinguiAcceptedTransportSessionSnapshot
-    ) {
-        this.capture = capture
-        this.session = session
-        this.readySnapshot = readySnapshot
-    }
-}
-
-public class ServerJinguiAcceptedTransportSocketResponseTurnResult {
-    public let session: ContractHttpServerAcceptedTransportSession
-    public let readySnapshot: ServerJinguiAcceptedTransportSessionSnapshot
-    public let responseStatus: UInt16
-    public let responseHeaders: HttpHeaders
-    public let socketWriteCount: Int64
-    public let totalEncodedSocketBytes: Int64
-
-    public init(
-        session: ContractHttpServerAcceptedTransportSession,
-        readySnapshot: ServerJinguiAcceptedTransportSessionSnapshot,
-        responseStatus: UInt16,
-        responseHeaders: HttpHeaders,
-        socketWriteCount: Int64,
-        totalEncodedSocketBytes: Int64
-    ) {
-        this.session = session
-        this.readySnapshot = readySnapshot
-        this.responseStatus = responseStatus
-        this.responseHeaders = responseHeaders
-        this.socketWriteCount = socketWriteCount
-        this.totalEncodedSocketBytes = totalEncodedSocketBytes
-    }
-}
-
-class ServerJinguiAcceptedTransportEmptyInputStream <: InputStream {
-    public override func read(outBuf: Array<Byte>): Int64 {
-        let _ = outBuf
-        0
-    }
-
-    public func close(): Unit {}
-}
-
-class ServerJinguiAcceptedTransportBytesInputStream <: InputStream {
-    let bytes: Array<UInt8>
-    var offset: Int64 = 0
-
-    init(bytes: Array<UInt8>) {
-        this.bytes = bytes
-    }
-
-    public override func read(outBuf: Array<Byte>): Int64 {
-        if (offset >= bytes.size || outBuf.size == 0) {
-            return 0
-        }
-        let remaining = bytes.size - offset
-        let limit = if (outBuf.size < remaining) { outBuf.size } else { remaining }
-        var i: Int64 = 0
-        while (i < limit) {
-            outBuf[i] = bytes[offset + i]
-            i += 1
-        }
-        offset += limit
-        limit
-    }
-}
-
-class ServerJinguiAcceptedTransportSocketResponseCarrier <: CurrentRequestCarrier {
-    let logicalRequest: ServerJinguiAcceptedTransportLogicalRequest
-    let socket: TcpSocket
-    let requestBodyStreamValue: InputStream
-    public let responseHeaders = HttpHeaders()
-    public var responseStatus: UInt16 = 200
-    public var socketWriteCount: Int64 = 0
-    public var totalEncodedSocketBytes: Int64 = 0
-
-    init(
-        logicalRequest: ServerJinguiAcceptedTransportLogicalRequest,
-        socket: TcpSocket
-    ) {
-        this.logicalRequest = logicalRequest
-        this.socket = socket
-        this.requestBodyStreamValue = if (logicalRequest.bodyBytes.size > 0) {
-            ServerJinguiAcceptedTransportBytesInputStream(logicalRequest.bodyBytes)
-        } else {
-            ServerJinguiAcceptedTransportEmptyInputStream()
-        }
-    }
-
-    func writeSocketResponseBytes(bytes: Array<UInt8>): Unit {
-        socketWriteCount += 1
-        totalEncodedSocketBytes += bytes.size
-        socket.write(bytes)
-    }
-
-    public override func rawHttpContext(): HttpContext {
-        throw Exception("raw HttpContext should not be required for accepted transport socket response carrier")
-    }
-
-    public override func upgradeWebSocketRaw(): WebSocket {
-        throw Exception("websocket upgrade should not run for accepted transport socket response carrier")
-    }
-
-    public override func openResponseTransportWriterRaw(): ResponseTransportWriter {
-        openSinkBackedResponseTransportWriter({ bytes =>
-            writeSocketResponseBytes(bytes)
-        })
-    }
-
-    public override func requestMethod(): String {
-        logicalRequest.method
-    }
-
-    public override func requestPath(): String {
-        logicalRequest.path
-    }
-
-    public override func requestUrlString(): String {
-        logicalRequest.urlString
-    }
-
-    public override func requestVersionString(): String {
-        logicalRequest.versionString
-    }
-
-    public override func requestRemoteAddr(): String {
-        socket.remoteAddress.toString()
-    }
-
-    public override func requestQueryValue(key: String): ?String {
-        serverJinguiAcceptedTransportReadQueryValue(
-            logicalRequest.queryString,
-            key
-        )
-    }
-
-    public override func requestFormValue(key: String): ?String {
-        let _ = key
-        None
-    }
-
-    public override func requestHeaderValue(key: String): ?String {
-        logicalRequest.headers.getFirst(key)
-    }
-
-    public override func requestHeaders(): HttpHeaders {
-        logicalRequest.headers
-    }
-
-    public override func requestBodyStream(): InputStream {
-        requestBodyStreamValue
-    }
-
-    public override func requestBodySize(): ?Int64 {
-        Some(logicalRequest.bodyBytes.size)
-    }
-
-    public override func setResponseStatus(code: UInt16): Unit {
-        responseStatus = code
-    }
-
-    public override func setResponseHeader(key: String, value: String): Unit {
-        responseHeaders.add(key, value)
-    }
-
-    public override func addResponseHeaders(headers: HttpHeaders): Unit {
-        for ((name, values) in headers) {
-            for (value in values) {
-                setResponseHeader(name, value)
-            }
-        }
-    }
-
-    public override func setResponseString(body: String): Unit {
-        let _ = body
-        throw Exception(
-            "response string should be intercepted by accepted transport socket response carrier wrapper"
-        )
-    }
-
-    public override func setResponseBytes(data: Array<UInt8>): Unit {
-        let _ = data
-        throw Exception(
-            "response bytes should be intercepted by accepted transport socket response carrier wrapper"
-        )
-    }
-
-    public override func attachResponseBodyStream(stream: InputStream): Unit {
-        let _ = stream
-        throw Exception(
-            "response stream should be intercepted by accepted transport socket response carrier wrapper"
-        )
-    }
-}
-
-/// Incrementally accumulates accepted-session TLS record wire until one or more
-/// complete encoded records are available.
-///
-/// This helper is intentionally bounded: it only restores complete record
-/// boundaries from fragmented bytes and does not claim live socket ownership,
-/// backpressure, or generic incremental TLS parser semantics.
-public class JinguiAcceptedTransportRecordWireAccumulator {
-    var _buffer = ArrayList<Byte>()
-    var _readCursor: Int64 = 0
-
-    public init() {}
-
-    public func append(fragment: Array<Byte>): Unit {
-        if (fragment.size == 0) {
-            return
-        }
-        for (b in fragment) {
-            _buffer.add(b)
-        }
-    }
-
-    public func drainCompleteRecords(): Array<Array<Byte>> {
-        let out = ArrayList<Array<Byte>>()
-        while (true) {
-            let remaining = bufferedByteCount()
-            if (remaining < 5) {
-                break
-            }
-            let payloadLen =
-                (Int64(UInt8(_buffer[_readCursor + 3])) << 8) +
-                Int64(UInt8(_buffer[_readCursor + 4]))
-            let recordSize = Int64(5) + payloadLen
-            if (remaining < recordSize) {
-                break
-            }
-            out.add(
-                cloneServerEngineByteListWindow(
-                    _buffer,
-                    _readCursor,
-                    recordSize
-                )
-            )
-            _readCursor += recordSize
-        }
-        compactBuffer()
-        out.toArray()
-    }
-
-    public func bufferedByteCount(): Int64 {
-        _buffer.size - _readCursor
-    }
-
-    func compactBuffer(): Unit {
-        if (_readCursor <= 0) {
-            return
-        }
-        if (_readCursor >= _buffer.size) {
-            _buffer = ArrayList<Byte>()
-            _readCursor = 0
-            return
-        }
-        let next = ArrayList<Byte>()
-        var i = _readCursor
-        while (i < _buffer.size) {
-            next.add(_buffer[i])
-            i += 1
-        }
-        _buffer = next
-        _readCursor = 0
-    }
-}
-
-class JinguiAcceptedTransportTls13ClientHelloAccumulator {
-    var _buffer = ArrayList<Byte>()
-
-    public init() {}
-
-    public func appendHandshakeRecord(
-        encodedRecord: Array<Byte>
-    ): ?Array<Byte> {
-        if (encodedRecord.size < 5) {
-            throw Exception(
-                "accepted-socket TLS client-hello capture expected one complete TLS record header"
-            )
-        }
-        if (UInt8(encodedRecord[0]) != UInt8(0x16)) {
-            throw Exception(
-                "accepted-socket TLS client-hello capture expected handshake record contentType=22, got=${Int64(UInt8(encodedRecord[0]))}"
-            )
-        }
-        let payloadLen =
-            (Int64(UInt8(encodedRecord[3])) << 8) +
-            Int64(UInt8(encodedRecord[4]))
-        if (encodedRecord.size != Int64(5) + payloadLen) {
-            throw Exception(
-                "accepted-socket TLS client-hello capture record payload length mismatch, recordBytes=${encodedRecord.size}, payloadLen=${payloadLen}"
-            )
-        }
-        var i: Int64 = 5
-        while (i < encodedRecord.size) {
-            _buffer.add(encodedRecord[i])
-            i += 1
-        }
-        if (_buffer.size < 4) {
-            return None
-        }
-        if (UInt8(_buffer[0]) != UInt8(0x1)) {
-            throw Exception(
-                "accepted-socket TLS client-hello capture expected handshakeType=1, got=${Int64(UInt8(_buffer[0]))}"
-            )
-        }
-        let clientHelloLen =
-            (Int64(UInt8(_buffer[1])) << 16) +
-            (Int64(UInt8(_buffer[2])) << 8) +
-            Int64(UInt8(_buffer[3]))
-        let totalClientHelloBytes = Int64(4) + clientHelloLen
-        if (_buffer.size < totalClientHelloBytes) {
-            return None
-        }
-        if (_buffer.size > totalClientHelloBytes) {
-            throw Exception(
-                "accepted-socket TLS client-hello capture first cut does not support trailing handshake bytes beyond one ClientHello, bufferedHandshakeBytes=${_buffer.size}, expectedClientHelloBytes=${totalClientHelloBytes}"
-            )
-        }
-        Some(
-            cloneServerEngineByteListWindow(
-                _buffer,
-                0,
-                totalClientHelloBytes
-            )
-        )
-    }
-
-    public func bufferedHandshakeByteCount(): Int64 {
-        _buffer.size
-    }
-}
-
-func captureJinguiAcceptedTransportSocketFragmentedTlsHandshakeClientHelloCore(
-    acceptedSocket: TcpSocket,
-    readChunkSize!: Int64 = 4096
-): ServerJinguiAcceptedTransportTls13ClientHelloCapture {
-    let recordAccumulator = JinguiAcceptedTransportRecordWireAccumulator()
-    let clientHelloAccumulator =
-        JinguiAcceptedTransportTls13ClientHelloAccumulator()
-    let chunkSize = if (readChunkSize > 0) {
-        readChunkSize
-    } else {
-        4096
-    }
-    let buf = Array<UInt8>(chunkSize, repeat: 0)
-    var consumedRecordCount: Int64 = 0
-    var consumedRecordWireByteCount: Int64 = 0
-    while (true) {
-        let n = acceptedSocket.read(buf)
-        if (n <= 0) {
-            break
-        }
-        recordAccumulator.append(serverEngineUInt8ToByteArray(buf[..n]))
-        let readyRecords = recordAccumulator.drainCompleteRecords()
-        var i: Int64 = 0
-        while (i < readyRecords.size) {
-            let record = readyRecords[i]
-            consumedRecordCount += 1
-            consumedRecordWireByteCount += record.size
-            if (
-                let Some(encodedClientHello) <-
-                    clientHelloAccumulator.appendHandshakeRecord(record)
-            ) {
-                if (
-                    i + 1 < readyRecords.size ||
-                    recordAccumulator.bufferedByteCount() != 0
-                ) {
-                    throw Exception(
-                        "accepted-socket TLS client-hello capture first cut does not support trailing TLS record wire beyond one ClientHello, trailingReadyRecords=${readyRecords.size - (i + 1)}, trailingBufferedRecordWireBytes=${recordAccumulator.bufferedByteCount()}"
-                    )
-                }
-                return ServerJinguiAcceptedTransportTls13ClientHelloCapture(
-                    encodedClientHello,
-                    consumedRecordCount,
-                    consumedRecordWireByteCount
-                )
-            }
-            i += 1
-        }
-    }
-    throw Exception(
-        "accepted-socket TLS client-hello capture expected one complete ClientHello before socket read ended, consumedRecordCount=${consumedRecordCount}, consumedRecordWireBytes=${consumedRecordWireByteCount}, bufferedRecordWireBytes=${recordAccumulator.bufferedByteCount()}, bufferedHandshakeBytes=${clientHelloAccumulator.bufferedHandshakeByteCount()}"
-    )
-}
-
-/// Splits one complete concatenated TLS record wire into encoded record slices.
-///
-/// This helper only works on already-buffered complete wire bytes. It does not
-/// claim incremental stream parsing or accepted-socket runtime ownership.
-public func splitJinguiAcceptedTransportRecordWire(
-    encodedWire: Array<Byte>
-): Array<Array<Byte>> {
-    let out = ArrayList<Array<Byte>>()
-    var cursor: Int64 = 0
-    while (cursor < encodedWire.size) {
-        let remaining = encodedWire.size - cursor
-        if (remaining < 5) {
-            throw Exception(
-                "TLS record wire truncated before full header at offset=${cursor}, remaining=${remaining}"
-            )
-        }
-        let payloadLen =
-            (Int64(UInt8(encodedWire[cursor + 3])) << 8) +
-            Int64(UInt8(encodedWire[cursor + 4]))
-        let recordSize = Int64(5) + payloadLen
-        if (remaining < recordSize) {
-            throw Exception(
-                "TLS record wire truncated before full payload at offset=${cursor}, recordSize=${recordSize}, remaining=${remaining}"
-            )
-        }
-        out.add(
-            cloneServerEngineByteWindow(
-                encodedWire,
-                cursor,
-                recordSize
-            )
-        )
-        cursor += recordSize
-    }
-    out.toArray()
-}
-
-/// Snapshot of one complete H2 frame wire.
-///
-/// This helper is intentionally bounded to already-buffered complete frame
-/// bytes. It restores only header fields plus payload and does not claim HPACK
-/// ownership, stream lifecycle semantics, flow-control, or accepted-socket
-/// runtime ownership.
-public class JinguiAcceptedTransportH2FrameWireSnapshot {
-    public let payloadLength: Int64
-    public let frameType: UInt8
-    public let flags: UInt8
-    public let streamId: Int64
-    public let payload: Array<Byte>
-
-    public init(
-        payloadLength: Int64,
-        frameType: UInt8,
-        flags: UInt8,
-        streamId: Int64,
-        payload: Array<Byte>
-    ) {
-        this.payloadLength = payloadLength
-        this.frameType = frameType
-        this.flags = flags
-        this.streamId = streamId
-        this.payload = cloneServerEngineByteWindow(payload, 0, payload.size)
-    }
-}
-
-/// Parses one complete H2 frame wire into a bounded header + payload snapshot.
-///
-/// This helper requires exactly one complete frame and does not claim
-/// concatenated-wire ownership or higher-level H2 semantics.
-public func parseJinguiAcceptedTransportH2FrameWire(
-    encodedWire: Array<Byte>
-): JinguiAcceptedTransportH2FrameWireSnapshot {
-    if (encodedWire.size < 9) {
-        throw Exception(
-            "H2 frame wire truncated before full header, remaining=${encodedWire.size}"
-        )
-    }
-    let payloadLen =
-        (Int64(UInt8(encodedWire[0])) << 16) +
-        (Int64(UInt8(encodedWire[1])) << 8) +
-        Int64(UInt8(encodedWire[2]))
-    let frameSize = Int64(9) + payloadLen
-    if (encodedWire.size < frameSize) {
-        throw Exception(
-            "H2 frame wire truncated before full payload, frameSize=${frameSize}, remaining=${encodedWire.size}"
-        )
-    }
-    if (encodedWire.size > frameSize) {
-        throw Exception(
-            "H2 frame wire contains trailing bytes after one complete frame, frameSize=${frameSize}, total=${encodedWire.size}"
-        )
-    }
-    let streamId =
-        ((Int64(UInt8(encodedWire[5])) & 0x7f) << 24) +
-        (Int64(UInt8(encodedWire[6])) << 16) +
-        (Int64(UInt8(encodedWire[7])) << 8) +
-        Int64(UInt8(encodedWire[8]))
-    JinguiAcceptedTransportH2FrameWireSnapshot(
-        payloadLen,
-        UInt8(encodedWire[3]),
-        UInt8(encodedWire[4]),
-        streamId,
-        cloneServerEngineByteWindow(encodedWire, 9, payloadLen)
-    )
-}
-
-/// Splits complete concatenated H2 frame wire into individual frame slices.
-///
-/// This helper only restores complete frame boundaries from already-buffered
-/// bytes. It does not claim incremental parser ownership or runtime ownership.
-public func splitJinguiAcceptedTransportH2FrameWire(
-    encodedWire: Array<Byte>
-): Array<Array<Byte>> {
-    let out = ArrayList<Array<Byte>>()
-    var cursor: Int64 = 0
-    while (cursor < encodedWire.size) {
-        let remaining = encodedWire.size - cursor
-        if (remaining < 9) {
-            throw Exception(
-                "H2 frame wire truncated before full header at offset=${cursor}, remaining=${remaining}"
-            )
-        }
-        let payloadLen =
-            (Int64(UInt8(encodedWire[cursor])) << 16) +
-            (Int64(UInt8(encodedWire[cursor + 1])) << 8) +
-            Int64(UInt8(encodedWire[cursor + 2]))
-        let frameSize = Int64(9) + payloadLen
-        if (remaining < frameSize) {
-            throw Exception(
-                "H2 frame wire truncated before full payload at offset=${cursor}, frameSize=${frameSize}, remaining=${remaining}"
-            )
-        }
-        out.add(
-            cloneServerEngineByteWindow(
-                encodedWire,
-                cursor,
-                frameSize
-            )
-        )
-        cursor += frameSize
-    }
-    out.toArray()
-}
-
-/// Incrementally accumulates fragmented H2 frame wire until one or more
-/// complete frames are available.
-///
-/// This helper restores only complete frame boundaries from fragmented bytes
-/// and does not claim live socket ownership, flow-control, or generic H2
-/// incremental parser semantics.
-public class JinguiAcceptedTransportH2FrameWireAccumulator {
-    var _buffer = ArrayList<Byte>()
-    var _readCursor: Int64 = 0
-
-    public init() {}
-
-    public func append(fragment: Array<Byte>): Unit {
-        if (fragment.size == 0) {
-            return
-        }
-        for (b in fragment) {
-            _buffer.add(b)
-        }
-    }
-
-    public func drainCompleteFrames(): Array<Array<Byte>> {
-        let out = ArrayList<Array<Byte>>()
-        while (true) {
-            let remaining = bufferedByteCount()
-            if (remaining < 9) {
-                break
-            }
-            let payloadLen =
-                (Int64(UInt8(_buffer[_readCursor])) << 16) +
-                (Int64(UInt8(_buffer[_readCursor + 1])) << 8) +
-                Int64(UInt8(_buffer[_readCursor + 2]))
-            let frameSize = Int64(9) + payloadLen
-            if (remaining < frameSize) {
-                break
-            }
-            out.add(
-                cloneServerEngineByteListWindow(
-                    _buffer,
-                    _readCursor,
-                    frameSize
-                )
-            )
-            _readCursor += frameSize
-        }
-        compactBuffer()
-        out.toArray()
-    }
-
-    public func bufferedByteCount(): Int64 {
-        _buffer.size - _readCursor
-    }
-
-    func compactBuffer(): Unit {
-        if (_readCursor <= 0) {
-            return
-        }
-        if (_readCursor >= _buffer.size) {
-            _buffer = ArrayList<Byte>()
-            _readCursor = 0
-            return
-        }
-        let next = ArrayList<Byte>()
-        var i = _readCursor
-        while (i < _buffer.size) {
-            next.add(_buffer[i])
-            i += 1
-        }
-        _buffer = next
-        _readCursor = 0
-    }
-}
-
-public class JinguiAcceptedTransportH2HeaderBlockFragmentSnapshot {
-    public let frameType: UInt8
-    public let streamId: Int64
-    public let endHeaders: Bool
-    public let endStream: Bool
-    public let padded: Bool
-    public let padLength: Int64
-    public let priorityPresented: Bool
-    public let exclusiveDependency: Bool
-    public let streamDependency: Int64
-    public let weight: Int64
-    public let headerBlockFragment: Array<Byte>
-
-    public init(
-        frameType: UInt8,
-        streamId: Int64,
-        endHeaders: Bool,
-        endStream: Bool,
-        padded: Bool,
-        padLength: Int64,
-        priorityPresented: Bool,
-        exclusiveDependency: Bool,
-        streamDependency: Int64,
-        weight: Int64,
-        headerBlockFragment: Array<Byte>
-    ) {
-        this.frameType = frameType
-        this.streamId = streamId
-        this.endHeaders = endHeaders
-        this.endStream = endStream
-        this.padded = padded
-        this.padLength = padLength
-        this.priorityPresented = priorityPresented
-        this.exclusiveDependency = exclusiveDependency
-        this.streamDependency = streamDependency
-        this.weight = weight
-        this.headerBlockFragment =
-            cloneServerEngineByteWindow(
-                headerBlockFragment,
-                0,
-                headerBlockFragment.size
-            )
-    }
-}
-
-public class JinguiAcceptedTransportH2HeaderBlockSnapshot {
-    public let streamId: Int64
-    public let endStream: Bool
-    public let padded: Bool
-    public let priorityPresented: Bool
-    public let exclusiveDependency: Bool
-    public let streamDependency: Int64
-    public let weight: Int64
-    public let headerBlockFragment: Array<Byte>
-
-    public init(
-        streamId: Int64,
-        endStream: Bool,
-        padded: Bool,
-        priorityPresented: Bool,
-        exclusiveDependency: Bool,
-        streamDependency: Int64,
-        weight: Int64,
-        headerBlockFragment: Array<Byte>
-    ) {
-        this.streamId = streamId
-        this.endStream = endStream
-        this.padded = padded
-        this.priorityPresented = priorityPresented
-        this.exclusiveDependency = exclusiveDependency
-        this.streamDependency = streamDependency
-        this.weight = weight
-        this.headerBlockFragment =
-            cloneServerEngineByteWindow(
-                headerBlockFragment,
-                0,
-                headerBlockFragment.size
-            )
-    }
-}
-
-func serverJinguiAcceptedTransportH2HasFlag(
-    flags: UInt8,
-    mask: UInt8
-): Bool {
-    (Int64(flags) & Int64(mask)) != 0
-}
-
-public func parseJinguiAcceptedTransportH2HeaderBlockFragment(
-    frame: JinguiAcceptedTransportH2FrameWireSnapshot
-): JinguiAcceptedTransportH2HeaderBlockFragmentSnapshot {
-    let isHeaders = frame.frameType == UInt8(0x1)
-    let isContinuation = frame.frameType == UInt8(0x9)
-    if (!isHeaders && !isContinuation) {
-        throw Exception(
-            "H2 header-block fragment requires HEADERS or CONTINUATION frame, got type=${Int64(frame.frameType)}"
-        )
-    }
-
-    let endHeaders =
-        serverJinguiAcceptedTransportH2HasFlag(
-            frame.flags,
-            UInt8(0x4)
-        )
-    let endStream = isHeaders &&
-        serverJinguiAcceptedTransportH2HasFlag(
-            frame.flags,
-            UInt8(0x1)
-        )
-    let padded = isHeaders &&
-        serverJinguiAcceptedTransportH2HasFlag(
-            frame.flags,
-            UInt8(0x8)
-        )
-    let priorityPresented = isHeaders &&
-        serverJinguiAcceptedTransportH2HasFlag(
-            frame.flags,
-            UInt8(0x20)
-        )
-
-    var cursor: Int64 = 0
-    var padLength: Int64 = 0
-    if (padded) {
-        if (frame.payload.size < 1) {
-            throw Exception(
-                "H2 HEADERS payload truncated before pad length, streamId=${frame.streamId}"
-            )
-        }
-        padLength = Int64(UInt8(frame.payload[0]))
-        cursor += 1
-    }
-
-    var exclusiveDependency = false
-    var streamDependency: Int64 = 0
-    var weight: Int64 = 0
-    if (priorityPresented) {
-        if (frame.payload.size - cursor < 5) {
-            throw Exception(
-                "H2 HEADERS payload truncated before priority fields, streamId=${frame.streamId}"
-            )
-        }
-        exclusiveDependency =
-            (Int64(UInt8(frame.payload[cursor])) & 0x80) != 0
-        streamDependency =
-            ((Int64(UInt8(frame.payload[cursor])) & 0x7f) << 24) +
-            (Int64(UInt8(frame.payload[cursor + 1])) << 16) +
-            (Int64(UInt8(frame.payload[cursor + 2])) << 8) +
-            Int64(UInt8(frame.payload[cursor + 3]))
-        weight = Int64(UInt8(frame.payload[cursor + 4]))
-        cursor += 5
-    }
-
-    let remaining = frame.payload.size - cursor
-    if (remaining < padLength) {
-        throw Exception(
-            "H2 header-block payload padding exceeds remaining bytes, streamId=${frame.streamId}, remaining=${remaining}, padLength=${padLength}"
-        )
-    }
-    let fragmentSize = remaining - padLength
-
-    JinguiAcceptedTransportH2HeaderBlockFragmentSnapshot(
-        frame.frameType,
-        frame.streamId,
-        endHeaders,
-        endStream,
-        padded,
-        padLength,
-        priorityPresented,
-        exclusiveDependency,
-        streamDependency,
-        weight,
-        cloneServerEngineByteWindow(
-            frame.payload,
-            cursor,
-            fragmentSize
-        )
-    )
-}
-
-public class JinguiAcceptedTransportH2HeaderBlockAccumulator {
-    let _ready = ArrayList<JinguiAcceptedTransportH2HeaderBlockSnapshot>()
-    var _open: Bool = false
-    var _openStreamId: Int64 = 0
-    var _openEndStream: Bool = false
-    var _openPadded: Bool = false
-    var _openPriorityPresented: Bool = false
-    var _openExclusiveDependency: Bool = false
-    var _openStreamDependency: Int64 = 0
-    var _openWeight: Int64 = 0
-    var _openHeaderBlock = ArrayList<Byte>()
-
-    public init() {}
-
-    public func append(
-        frame: JinguiAcceptedTransportH2FrameWireSnapshot
-    ): Unit {
-        if (!_open) {
-            if (frame.frameType != UInt8(0x1)) {
-                throw Exception(
-                    "H2 header-block accumulator expects HEADERS frame first, got type=${Int64(frame.frameType)}"
-                )
-            }
-        } else {
-            if (frame.frameType != UInt8(0x9)) {
-                throw Exception(
-                    "H2 header-block accumulator expects CONTINUATION while one header block is open, got type=${Int64(frame.frameType)}"
-                )
-            }
-            if (frame.streamId != _openStreamId) {
-                throw Exception(
-                    "H2 CONTINUATION streamId must match open header block streamId=${_openStreamId}, got=${frame.streamId}"
-                )
-            }
-        }
-        let fragment = parseJinguiAcceptedTransportH2HeaderBlockFragment(frame)
-        if (!_open) {
-            _open = true
-            _openStreamId = fragment.streamId
-            _openEndStream = fragment.endStream
-            _openPadded = fragment.padded
-            _openPriorityPresented = fragment.priorityPresented
-            _openExclusiveDependency = fragment.exclusiveDependency
-            _openStreamDependency = fragment.streamDependency
-            _openWeight = fragment.weight
-            _openHeaderBlock = ArrayList<Byte>()
-            appendJinguiAcceptedTransportH2HeaderBlockBytes(
-                _openHeaderBlock,
-                fragment.headerBlockFragment
-            )
-            if (fragment.endHeaders) {
-                sealOpenHeaderBlock()
-            }
-            return
-        }
-        appendJinguiAcceptedTransportH2HeaderBlockBytes(
-            _openHeaderBlock,
-            fragment.headerBlockFragment
-        )
-        if (fragment.endHeaders) {
-            sealOpenHeaderBlock()
-        }
-    }
-
-    public func drainCompleteHeaderBlocks(
-    ): Array<JinguiAcceptedTransportH2HeaderBlockSnapshot> {
-        let out = _ready.toArray()
-        _ready.clear()
-        out
-    }
-
-    public func hasOpenHeaderBlock(): Bool {
-        _open
-    }
-
-    public func bufferedHeaderBlockByteCount(): Int64 {
-        _openHeaderBlock.size
-    }
-
-    func sealOpenHeaderBlock(): Unit {
-        _ready.add(
-            JinguiAcceptedTransportH2HeaderBlockSnapshot(
-                _openStreamId,
-                _openEndStream,
-                _openPadded,
-                _openPriorityPresented,
-                _openExclusiveDependency,
-                _openStreamDependency,
-                _openWeight,
-                _openHeaderBlock.toArray()
-            )
-        )
-        _open = false
-        _openStreamId = 0
-        _openEndStream = false
-        _openPadded = false
-        _openPriorityPresented = false
-        _openExclusiveDependency = false
-        _openStreamDependency = 0
-        _openWeight = 0
-        _openHeaderBlock = ArrayList<Byte>()
-    }
-}
-
-/// Chains fragmented live H2 wire into assembled HEADERS/CONTINUATION-only
-/// header blocks.
-///
-/// This helper intentionally stays narrow: it reuses the existing frame-wire
-/// accumulator plus header-block accumulator, and it does not claim DATA/body
-/// frame ownership, generic frame dispatch, or runtime lifecycle ownership.
-public class JinguiAcceptedTransportH2HeaderBlockIngressAccumulator {
-    let _frameAccumulator = JinguiAcceptedTransportH2FrameWireAccumulator()
-    let _headerBlockAccumulator = JinguiAcceptedTransportH2HeaderBlockAccumulator()
-
-    public init() {}
-
-    public func append(fragment: Array<Byte>): Unit {
-        _frameAccumulator.append(fragment)
-        for (frameWire in _frameAccumulator.drainCompleteFrames()) {
-            _headerBlockAccumulator.append(
-                parseJinguiAcceptedTransportH2FrameWire(frameWire)
-            )
-        }
-    }
-
-    public func drainCompleteHeaderBlocks(
-    ): Array<JinguiAcceptedTransportH2HeaderBlockSnapshot> {
-        _headerBlockAccumulator.drainCompleteHeaderBlocks()
-    }
-
-    public func bufferedByteCount(): Int64 {
-        _frameAccumulator.bufferedByteCount()
-    }
-
-    public func hasOpenHeaderBlock(): Bool {
-        _headerBlockAccumulator.hasOpenHeaderBlock()
-    }
-
-    public func bufferedHeaderBlockByteCount(): Int64 {
-        _headerBlockAccumulator.bufferedHeaderBlockByteCount()
-    }
-}
-
-/// Incrementally accumulates fragmented accepted-session TLS record wire,
-/// opens complete application-data records, and drains assembled H2 header
-/// blocks.
-///
-/// This helper intentionally stays bounded: it restores complete TLS record
-/// boundaries, reuses the existing plaintext H2 header-block ingress
-/// accumulator, and does not claim socket-read ownership, DATA/body frame
-/// ownership, generic H2 multiplexing, flow-control, stream lifecycle, or
-/// runtime closure.
-public class JinguiAcceptedTransportApplicationDataH2HeaderBlockIngressAccumulator {
-    let _session: ContractHttpServerAcceptedTransportSession
-    let _recordAccumulator = JinguiAcceptedTransportRecordWireAccumulator()
-    let _headerBlockIngressAccumulator =
-        JinguiAcceptedTransportH2HeaderBlockIngressAccumulator()
-
-    public init(session: ContractHttpServerAcceptedTransportSession) {
-        ensureServerJinguiAcceptedTransportSessionCodecReady(session)
-        _session = session
-    }
-
-    public func append(fragment: Array<Byte>): Unit {
-        ensureServerJinguiAcceptedTransportSessionCodecReady(_session)
-        _recordAccumulator.append(fragment)
-        for (encodedRecord in _recordAccumulator.drainCompleteRecords()) {
-            _headerBlockIngressAccumulator.append(
-                _session.recordChannel.openApplicationData(encodedRecord)
-            )
-        }
-    }
-
-    public func drainCompleteHeaderBlocks(
-    ): Array<JinguiAcceptedTransportH2HeaderBlockSnapshot> {
-        _headerBlockIngressAccumulator.drainCompleteHeaderBlocks()
-    }
-
-    public func bufferedRecordWireByteCount(): Int64 {
-        _recordAccumulator.bufferedByteCount()
-    }
-
-    public func bufferedH2FrameWireByteCount(): Int64 {
-        _headerBlockIngressAccumulator.bufferedByteCount()
-    }
-
-    public func hasOpenHeaderBlock(): Bool {
-        _headerBlockIngressAccumulator.hasOpenHeaderBlock()
-    }
-
-    public func bufferedHeaderBlockByteCount(): Int64 {
-        _headerBlockIngressAccumulator.bufferedHeaderBlockByteCount()
-    }
-}
-
-/// Incrementally accumulates fragmented accepted-session TLS record wire and
-/// drains at most one logical request from one complete H2 header block.
-///
-/// This helper intentionally stays one-request-bounded: it reuses the
-/// accepted-session fragmented-record-wire header-block ingress seam plus the
-/// existing header-block logical-request projection, and it does not claim
-/// socket-read ownership, DATA/body frame ownership, generic H2 multiplexing,
-/// flow-control, stream lifecycle, or runtime closure.
-public class JinguiAcceptedTransportApplicationDataH2HeaderBlockLogicalRequestAccumulator {
-    let _headerBlockIngressAccumulator:
-        JinguiAcceptedTransportApplicationDataH2HeaderBlockIngressAccumulator
-    let _bodyBytes: Array<UInt8>
-    let _ready = ArrayList<ServerJinguiAcceptedTransportLogicalRequest>()
-    var _sealedLogicalRequest = false
-
-    public init(
-        session: ContractHttpServerAcceptedTransportSession,
-        bodyBytes!: Array<UInt8> = []
-    ) {
-        _headerBlockIngressAccumulator =
-            JinguiAcceptedTransportApplicationDataH2HeaderBlockIngressAccumulator(
-                session
-            )
-        _bodyBytes = cloneServerEngineUInt8Array(bodyBytes)
-    }
-
-    public func append(fragment: Array<Byte>): Unit {
-        _headerBlockIngressAccumulator.append(fragment)
-        let completedHeaderBlocks =
-            _headerBlockIngressAccumulator.drainCompleteHeaderBlocks()
-        if (completedHeaderBlocks.size == 0) {
-            return
-        }
-        let projectedCount = completedHeaderBlocks.size + if (_sealedLogicalRequest) {
-            1
-        } else {
-            0
-        }
-        if (projectedCount > 1) {
-            throw Exception(
-                "accepted-session fragmented-record-wire logical-request projection expects exactly one complete H2 header block while the packet stays one-request-bounded, got count=${projectedCount}"
-            )
-        }
-        _ready.add(
-            buildServerJinguiAcceptedTransportLogicalRequestFromH2HeaderBlock(
-                completedHeaderBlocks[0],
-                bodyBytes: _bodyBytes
-            )
-        )
-        _sealedLogicalRequest = true
-    }
-
-    public func drainCompleteLogicalRequests(
-    ): Array<ServerJinguiAcceptedTransportLogicalRequest> {
-        if (_ready.size == 0) {
-            return []
-        }
-        let out = _ready.toArray()
-        _ready.clear()
-        out
-    }
-
-    public func bufferedRecordWireByteCount(): Int64 {
-        _headerBlockIngressAccumulator.bufferedRecordWireByteCount()
-    }
-
-    public func bufferedH2FrameWireByteCount(): Int64 {
-        _headerBlockIngressAccumulator.bufferedH2FrameWireByteCount()
-    }
-
-    public func hasOpenHeaderBlock(): Bool {
-        _headerBlockIngressAccumulator.hasOpenHeaderBlock()
-    }
-
-    public func bufferedHeaderBlockByteCount(): Int64 {
-        _headerBlockIngressAccumulator.bufferedHeaderBlockByteCount()
-    }
-}
-
-/// Incrementally accumulates fragmented accepted-session TLS record wire and
-/// drains at most one logical request from one complete H2 header block plus
-/// same-stream DATA frames terminated by END_STREAM.
-///
-/// This helper intentionally stays one-request-bounded: it restores complete
-/// TLS record boundaries, reuses the existing H2 frame wire accumulator plus
-/// header-block accumulator plus request projection seam, and it does not
-/// claim socket-read ownership, generic H2 multiplexing, flow-control, stream
-/// lifecycle, or runtime closure.
-public class JinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator {
-    let _session: ContractHttpServerAcceptedTransportSession
-    let _recordAccumulator = JinguiAcceptedTransportRecordWireAccumulator()
-    let _frameAccumulator = JinguiAcceptedTransportH2FrameWireAccumulator()
-    let _headerBlockAccumulator = JinguiAcceptedTransportH2HeaderBlockAccumulator()
-    let _ready = ArrayList<ServerJinguiAcceptedTransportLogicalRequest>()
-    var _sealedLogicalRequest = false
-    var _completedHeaderBlock: ?JinguiAcceptedTransportH2HeaderBlockSnapshot = None
-    var _bodyBytes = ArrayList<Byte>()
-
-    public init(session: ContractHttpServerAcceptedTransportSession) {
-        ensureServerJinguiAcceptedTransportSessionCodecReady(session)
-        _session = session
-    }
-
-    public func append(fragment: Array<Byte>): Unit {
-        ensureServerJinguiAcceptedTransportSessionCodecReady(_session)
-        _recordAccumulator.append(fragment)
-        for (encodedRecord in _recordAccumulator.drainCompleteRecords()) {
-            _frameAccumulator.append(
-                _session.recordChannel.openApplicationData(encodedRecord)
-            )
-            for (frameWire in _frameAccumulator.drainCompleteFrames()) {
-                appendParsedFrame(
-                    parseJinguiAcceptedTransportH2FrameWire(frameWire)
-                )
-            }
-        }
-    }
-
-    public func drainCompleteLogicalRequests(
-    ): Array<ServerJinguiAcceptedTransportLogicalRequest> {
-        if (_ready.size == 0) {
-            return []
-        }
-        let out = _ready.toArray()
-        _ready.clear()
-        out
-    }
-
-    public func bufferedRecordWireByteCount(): Int64 {
-        _recordAccumulator.bufferedByteCount()
-    }
-
-    public func bufferedH2FrameWireByteCount(): Int64 {
-        _frameAccumulator.bufferedByteCount()
-    }
-
-    public func hasOpenHeaderBlock(): Bool {
-        _headerBlockAccumulator.hasOpenHeaderBlock()
-    }
-
-    public func bufferedHeaderBlockByteCount(): Int64 {
-        _headerBlockAccumulator.bufferedHeaderBlockByteCount()
-    }
-
-    public func bufferedBodyByteCount(): Int64 {
-        _bodyBytes.size
-    }
-
-    func appendParsedFrame(frame: JinguiAcceptedTransportH2FrameWireSnapshot): Unit {
-        if (_sealedLogicalRequest) {
-            throw Exception(
-                "accepted-session fragmented-record-wire headers-plus-data logical-request projection stays one-request-bounded and rejects additional H2 frames after one logical request, got type=${Int64(frame.frameType)}, streamId=${frame.streamId}"
-            )
-        }
-        match (_completedHeaderBlock) {
-            case None =>
-                _headerBlockAccumulator.append(frame)
-            case Some(headerBlock) =>
-                appendBodyFrame(
-                    headerBlock,
-                    frame
-                )
-        }
-        let completedHeaderBlocks =
-            _headerBlockAccumulator.drainCompleteHeaderBlocks()
-        if (completedHeaderBlocks.size == 0) {
-            return
-        }
-        let projectedCount = completedHeaderBlocks.size + match (_completedHeaderBlock) {
-            case Some(_) => 1
-            case None => 0
-        }
-        if (projectedCount > 1) {
-            throw Exception(
-                "accepted-session fragmented-record-wire headers-plus-data logical-request projection expects exactly one complete H2 header block before DATA accumulation while the packet stays one-request-bounded, got count=${projectedCount}"
-            )
-        }
-        let headerBlock = completedHeaderBlocks[0]
-        if (headerBlock.endStream) {
-            throw Exception(
-                "accepted-session fragmented-record-wire headers-plus-data logical-request projection expects at least one same-stream H2 DATA frame after one complete H2 header block"
-            )
-        }
-        _completedHeaderBlock = Some(headerBlock)
-    }
-
-    func appendBodyFrame(
-        headerBlock: JinguiAcceptedTransportH2HeaderBlockSnapshot,
-        frame: JinguiAcceptedTransportH2FrameWireSnapshot
-    ): Unit {
-        if (frame.frameType != UInt8(0x0)) {
-            throw Exception(
-                "accepted-session fragmented-record-wire headers-plus-data logical-request projection stays inside one request boundary and only accepts same-stream DATA after one complete H2 header block, got type=${Int64(frame.frameType)}, streamId=${frame.streamId}"
-            )
-        }
-        let dataFrame =
-            parseJinguiAcceptedTransportH2DataFrame(frame)
-        if (dataFrame.streamId != headerBlock.streamId) {
-            throw Exception(
-                "accepted-session fragmented-record-wire headers-plus-data logical-request projection requires same-stream DATA, headerStreamId=${headerBlock.streamId}, dataStreamId=${dataFrame.streamId}"
-            )
-        }
-        for (b in dataFrame.dataBytes) {
-            _bodyBytes.add(b)
-        }
-        if (!dataFrame.endStream) {
-            return
-        }
-        if (_bodyBytes.size == 0) {
-            throw Exception(
-                "accepted-session fragmented-record-wire headers-plus-data logical-request projection expects at least one same-stream H2 DATA frame after one complete H2 header block"
-            )
-        }
-        _ready.add(
-            buildServerJinguiAcceptedTransportLogicalRequestFromH2HeaderBlock(
-                headerBlock,
-                bodyBytes: serverEngineByteToUInt8Array(_bodyBytes.toArray())
-            )
-        )
-        _sealedLogicalRequest = true
-        _completedHeaderBlock = None
-        _bodyBytes = ArrayList<Byte>()
-    }
-}
-
-public class JinguiAcceptedTransportH2DataFrameSnapshot {
-    public let streamId: Int64
-    public let endStream: Bool
-    public let padded: Bool
-    public let padLength: Int64
-    public let dataBytes: Array<Byte>
-
-    public init(
-        streamId: Int64,
-        endStream: Bool,
-        padded: Bool,
-        padLength: Int64,
-        dataBytes: Array<Byte>
-    ) {
-        this.streamId = streamId
-        this.endStream = endStream
-        this.padded = padded
-        this.padLength = padLength
-        this.dataBytes =
-            cloneServerEngineByteWindow(
-                dataBytes,
-                0,
-                dataBytes.size
-            )
-    }
-}
-
-public func parseJinguiAcceptedTransportH2DataFrame(
-    frame: JinguiAcceptedTransportH2FrameWireSnapshot
-): JinguiAcceptedTransportH2DataFrameSnapshot {
-    if (frame.frameType != UInt8(0x0)) {
-        throw Exception(
-            "H2 DATA frame parse requires DATA frame type=0, got type=${Int64(frame.frameType)}"
-        )
-    }
-    let endStream =
-        serverJinguiAcceptedTransportH2HasFlag(
-            frame.flags,
-            UInt8(0x1)
-        )
-    let padded =
-        serverJinguiAcceptedTransportH2HasFlag(
-            frame.flags,
-            UInt8(0x8)
-        )
-    var cursor: Int64 = 0
-    var padLength: Int64 = 0
-    if (padded) {
-        if (frame.payload.size < 1) {
-            throw Exception(
-                "H2 DATA payload truncated before pad length, streamId=${frame.streamId}"
-            )
-        }
-        padLength = Int64(UInt8(frame.payload[0]))
-        cursor += 1
-    }
-    let remaining = frame.payload.size - cursor
-    if (remaining < padLength) {
-        throw Exception(
-            "H2 DATA payload padding exceeds remaining bytes, streamId=${frame.streamId}, remaining=${remaining}, padLength=${padLength}"
-        )
-    }
-    let dataSize = remaining - padLength
-    JinguiAcceptedTransportH2DataFrameSnapshot(
-        frame.streamId,
-        endStream,
-        padded,
-        padLength,
-        cloneServerEngineByteWindow(
-            frame.payload,
-            cursor,
-            dataSize
-        )
-    )
-}
-
-func appendJinguiAcceptedTransportH2HeaderBlockBytes(
-    out: ArrayList<Byte>,
-    bytes: Array<Byte>
-): Unit {
-    for (b in bytes) {
-        out.add(b)
-    }
-}
-
-public class JinguiAcceptedTransportH2DecodedHeaderField {
-    public let name: String
-    public let value: String
-    public let representationKind: String
-    public let staticIndex: Int64
-    public let nameStaticIndex: Int64
-
-    public init(
-        name: String,
-        value: String,
-        representationKind: String,
-        staticIndex: Int64,
-        nameStaticIndex: Int64
-    ) {
-        this.name = name
-        this.value = value
-        this.representationKind = representationKind
-        this.staticIndex = staticIndex
-        this.nameStaticIndex = nameStaticIndex
-    }
-}
-
-class ServerJinguiAcceptedTransportH2StaticHeaderField {
-    let name: String
-    let value: String
-
-    init(name: String, value: String) {
-        this.name = name
-        this.value = value
-    }
-}
-
-class ServerJinguiAcceptedTransportH2HpackIntegerDecodeResult {
-    let value: Int64
-    let nextCursor: Int64
-
-    init(value: Int64, nextCursor: Int64) {
-        this.value = value
-        this.nextCursor = nextCursor
-    }
-}
-
-class ServerJinguiAcceptedTransportH2HpackStringDecodeResult {
-    let text: String
-    let nextCursor: Int64
-
-    init(text: String, nextCursor: Int64) {
-        this.text = text
-        this.nextCursor = nextCursor
-    }
-}
-
-class ServerJinguiAcceptedTransportH2DecodedHeaderFieldParseResult {
-    let field: JinguiAcceptedTransportH2DecodedHeaderField
-    let nextCursor: Int64
-
-    init(
-        field: JinguiAcceptedTransportH2DecodedHeaderField,
-        nextCursor: Int64
-    ) {
-        this.field = field
-        this.nextCursor = nextCursor
-    }
-}
-
-public func parseJinguiAcceptedTransportH2HeaderFields(
-    headerBlock: JinguiAcceptedTransportH2HeaderBlockSnapshot
-): Array<JinguiAcceptedTransportH2DecodedHeaderField> {
-    parseJinguiAcceptedTransportH2HeaderFieldsFromBytes(
-        headerBlock.headerBlockFragment
-    )
-}
-
-func parseJinguiAcceptedTransportH2HeaderFieldsFromBytes(
-    headerBlockFragment: Array<Byte>
-): Array<JinguiAcceptedTransportH2DecodedHeaderField> {
-    let out = ArrayList<JinguiAcceptedTransportH2DecodedHeaderField>()
-    var cursor: Int64 = 0
-    while (cursor < headerBlockFragment.size) {
-        let lead = Int64(UInt8(headerBlockFragment[cursor]))
-        if ((lead & 0x80) != 0) {
-            let indexed =
-                decodeServerJinguiAcceptedTransportH2HpackInteger(
-                    headerBlockFragment,
-                    cursor,
-                    7
-                )
-            if (indexed.value <= 0) {
-                throw Exception(
-                    "H2 HPACK indexed header field requires static index >= 1, got index=${indexed.value}"
-                )
-            }
-            let entry =
-                serverJinguiAcceptedTransportH2StaticHeaderFieldByIndex(
-                    indexed.value
-                )
-            out.add(
-                JinguiAcceptedTransportH2DecodedHeaderField(
-                    entry.name,
-                    entry.value,
-                    "indexed",
-                    indexed.value,
-                    indexed.value
-                )
-            )
-            cursor = indexed.nextCursor
-            continue
-        }
-        if ((lead & 0x40) != 0) {
-            let decoded =
-                parseServerJinguiAcceptedTransportH2LiteralHeaderField(
-                    headerBlockFragment,
-                    cursor,
-                    6,
-                    "literal-with-indexing"
-                )
-            out.add(decoded.field)
-            cursor = decoded.nextCursor
-            continue
-        }
-        if ((lead & 0x20) != 0) {
-            throw Exception(
-                "H2 HPACK dynamic table size update is unsupported in this bounded seam at offset=${cursor}"
-            )
-        }
-        let representationKind =
-            if ((lead & 0x10) != 0) {
-                "literal-never-indexed"
-            } else {
-                "literal-without-indexing"
-            }
-        let decoded =
-            parseServerJinguiAcceptedTransportH2LiteralHeaderField(
-                headerBlockFragment,
-                cursor,
-                4,
-                representationKind
-            )
-        out.add(decoded.field)
-        cursor = decoded.nextCursor
-    }
-    out.toArray()
-}
-
-func parseServerJinguiAcceptedTransportH2LiteralHeaderField(
-    headerBlockFragment: Array<Byte>,
-    cursor: Int64,
-    prefixBits: Int64,
-    representationKind: String
-): ServerJinguiAcceptedTransportH2DecodedHeaderFieldParseResult {
-    let nameIndex =
-        decodeServerJinguiAcceptedTransportH2HpackInteger(
-            headerBlockFragment,
-            cursor,
-            prefixBits
-        )
-    var nextCursor = nameIndex.nextCursor
-    var name = ""
-    var nameStaticIndex: Int64 = 0
-    if (nameIndex.value == 0) {
-        let decodedName =
-            decodeServerJinguiAcceptedTransportH2HpackString(
-                headerBlockFragment,
-                nextCursor
-            )
-        name = decodedName.text
-        nextCursor = decodedName.nextCursor
-    } else {
-        let entry =
-            serverJinguiAcceptedTransportH2StaticHeaderFieldByIndex(
-                nameIndex.value
-            )
-        name = entry.name
-        nameStaticIndex = nameIndex.value
-    }
-    let decodedValue =
-        decodeServerJinguiAcceptedTransportH2HpackString(
-            headerBlockFragment,
-            nextCursor
-        )
-    ServerJinguiAcceptedTransportH2DecodedHeaderFieldParseResult(
-        JinguiAcceptedTransportH2DecodedHeaderField(
-            name,
-            decodedValue.text,
-            representationKind,
-            0,
-            nameStaticIndex
-        ),
-        decodedValue.nextCursor
-    )
-}
-
-func decodeServerJinguiAcceptedTransportH2HpackInteger(
-    bytes: Array<Byte>,
-    cursor: Int64,
-    prefixBits: Int64
-): ServerJinguiAcceptedTransportH2HpackIntegerDecodeResult {
-    if (cursor >= bytes.size) {
-        throw Exception(
-            "H2 HPACK integer decode cursor is out of range, cursor=${cursor}, size=${bytes.size}"
-        )
-    }
-    let prefixMask =
-        serverJinguiAcceptedTransportH2HpackPrefixMask(prefixBits)
-    var value =
-        Int64(UInt8(bytes[cursor])) & prefixMask
-    var nextCursor = cursor + 1
-    if (value < prefixMask) {
-        return ServerJinguiAcceptedTransportH2HpackIntegerDecodeResult(
-            value,
-            nextCursor
-        )
-    }
-    var multiplier: Int64 = 0
-    while (true) {
-        if (nextCursor >= bytes.size) {
-            throw Exception(
-                "H2 HPACK integer decode truncated after prefix saturation at offset=${cursor}"
-            )
-        }
-        let octet = Int64(UInt8(bytes[nextCursor]))
-        value += (octet & 0x7f) << multiplier
-        nextCursor += 1
-        if ((octet & 0x80) == 0) {
-            break
-        }
-        multiplier += 7
-        if (multiplier > 56) {
-            throw Exception(
-                "H2 HPACK integer decode exceeded bounded Int64 range at offset=${cursor}"
-            )
-        }
-    }
-    ServerJinguiAcceptedTransportH2HpackIntegerDecodeResult(
-        value,
-        nextCursor
-    )
-}
-
-func decodeServerJinguiAcceptedTransportH2HpackString(
-    bytes: Array<Byte>,
-    cursor: Int64
-): ServerJinguiAcceptedTransportH2HpackStringDecodeResult {
-    if (cursor >= bytes.size) {
-        throw Exception(
-            "H2 HPACK string decode cursor is out of range, cursor=${cursor}, size=${bytes.size}"
-        )
-    }
-    let huffman =
-        (Int64(UInt8(bytes[cursor])) & 0x80) != 0
-    if (huffman) {
-        throw Exception(
-            "H2 HPACK Huffman string is unsupported in this bounded seam at offset=${cursor}"
-        )
-    }
-    let lengthResult =
-        decodeServerJinguiAcceptedTransportH2HpackInteger(
-            bytes,
-            cursor,
-            7
-        )
-    let remaining = bytes.size - lengthResult.nextCursor
-    if (remaining < lengthResult.value) {
-        throw Exception(
-            "H2 HPACK string payload truncated, offset=${cursor}, remaining=${remaining}, expected=${lengthResult.value}"
-        )
-    }
-    let raw =
-        cloneServerEngineByteWindow(
-            bytes,
-            lengthResult.nextCursor,
-            lengthResult.value
-        )
-    let utf8 = Array<UInt8>(raw.size, repeat: 0)
-    var i: Int64 = 0
-    while (i < raw.size) {
-        utf8[i] = UInt8(raw[i])
-        i += 1
-    }
-    ServerJinguiAcceptedTransportH2HpackStringDecodeResult(
-        String.fromUtf8(utf8),
-        lengthResult.nextCursor + lengthResult.value
-    )
-}
-
-func serverJinguiAcceptedTransportH2HpackPrefixMask(
-    prefixBits: Int64
-): Int64 {
-    if (prefixBits == 4) {
-        return 0x0f
-    }
-    if (prefixBits == 5) {
-        return 0x1f
-    }
-    if (prefixBits == 6) {
-        return 0x3f
-    }
-    if (prefixBits == 7) {
-        return 0x7f
-    }
-    throw Exception(
-        "unsupported H2 HPACK prefix bits=${prefixBits}"
-    )
-}
-
-func serverJinguiAcceptedTransportH2StaticHeaderFieldByIndex(
-    index: Int64
-): ServerJinguiAcceptedTransportH2StaticHeaderField {
-    if (index == 1) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":authority", "") }
-    if (index == 2) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":method", "GET") }
-    if (index == 3) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":method", "POST") }
-    if (index == 4) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":path", "/") }
-    if (index == 5) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":path", "/index.html") }
-    if (index == 6) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":scheme", "http") }
-    if (index == 7) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":scheme", "https") }
-    if (index == 8) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "200") }
-    if (index == 9) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "204") }
-    if (index == 10) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "206") }
-    if (index == 11) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "304") }
-    if (index == 12) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "400") }
-    if (index == 13) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "404") }
-    if (index == 14) { return ServerJinguiAcceptedTransportH2StaticHeaderField(":status", "500") }
-    if (index == 15) { return ServerJinguiAcceptedTransportH2StaticHeaderField("accept-charset", "") }
-    if (index == 16) { return ServerJinguiAcceptedTransportH2StaticHeaderField("accept-encoding", "gzip, deflate") }
-    if (index == 17) { return ServerJinguiAcceptedTransportH2StaticHeaderField("accept-language", "") }
-    if (index == 18) { return ServerJinguiAcceptedTransportH2StaticHeaderField("accept-ranges", "") }
-    if (index == 19) { return ServerJinguiAcceptedTransportH2StaticHeaderField("accept", "") }
-    if (index == 20) { return ServerJinguiAcceptedTransportH2StaticHeaderField("access-control-allow-origin", "") }
-    if (index == 21) { return ServerJinguiAcceptedTransportH2StaticHeaderField("age", "") }
-    if (index == 22) { return ServerJinguiAcceptedTransportH2StaticHeaderField("allow", "") }
-    if (index == 23) { return ServerJinguiAcceptedTransportH2StaticHeaderField("authorization", "") }
-    if (index == 24) { return ServerJinguiAcceptedTransportH2StaticHeaderField("cache-control", "") }
-    if (index == 25) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-disposition", "") }
-    if (index == 26) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-encoding", "") }
-    if (index == 27) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-language", "") }
-    if (index == 28) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-length", "") }
-    if (index == 29) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-location", "") }
-    if (index == 30) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-range", "") }
-    if (index == 31) { return ServerJinguiAcceptedTransportH2StaticHeaderField("content-type", "") }
-    if (index == 32) { return ServerJinguiAcceptedTransportH2StaticHeaderField("cookie", "") }
-    if (index == 33) { return ServerJinguiAcceptedTransportH2StaticHeaderField("date", "") }
-    if (index == 34) { return ServerJinguiAcceptedTransportH2StaticHeaderField("etag", "") }
-    if (index == 35) { return ServerJinguiAcceptedTransportH2StaticHeaderField("expect", "") }
-    if (index == 36) { return ServerJinguiAcceptedTransportH2StaticHeaderField("expires", "") }
-    if (index == 37) { return ServerJinguiAcceptedTransportH2StaticHeaderField("from", "") }
-    if (index == 38) { return ServerJinguiAcceptedTransportH2StaticHeaderField("host", "") }
-    if (index == 39) { return ServerJinguiAcceptedTransportH2StaticHeaderField("if-match", "") }
-    if (index == 40) { return ServerJinguiAcceptedTransportH2StaticHeaderField("if-modified-since", "") }
-    if (index == 41) { return ServerJinguiAcceptedTransportH2StaticHeaderField("if-none-match", "") }
-    if (index == 42) { return ServerJinguiAcceptedTransportH2StaticHeaderField("if-range", "") }
-    if (index == 43) { return ServerJinguiAcceptedTransportH2StaticHeaderField("if-unmodified-since", "") }
-    if (index == 44) { return ServerJinguiAcceptedTransportH2StaticHeaderField("last-modified", "") }
-    if (index == 45) { return ServerJinguiAcceptedTransportH2StaticHeaderField("link", "") }
-    if (index == 46) { return ServerJinguiAcceptedTransportH2StaticHeaderField("location", "") }
-    if (index == 47) { return ServerJinguiAcceptedTransportH2StaticHeaderField("max-forwards", "") }
-    if (index == 48) { return ServerJinguiAcceptedTransportH2StaticHeaderField("proxy-authenticate", "") }
-    if (index == 49) { return ServerJinguiAcceptedTransportH2StaticHeaderField("proxy-authorization", "") }
-    if (index == 50) { return ServerJinguiAcceptedTransportH2StaticHeaderField("range", "") }
-    if (index == 51) { return ServerJinguiAcceptedTransportH2StaticHeaderField("referer", "") }
-    if (index == 52) { return ServerJinguiAcceptedTransportH2StaticHeaderField("refresh", "") }
-    if (index == 53) { return ServerJinguiAcceptedTransportH2StaticHeaderField("retry-after", "") }
-    if (index == 54) { return ServerJinguiAcceptedTransportH2StaticHeaderField("server", "") }
-    if (index == 55) { return ServerJinguiAcceptedTransportH2StaticHeaderField("set-cookie", "") }
-    if (index == 56) { return ServerJinguiAcceptedTransportH2StaticHeaderField("strict-transport-security", "") }
-    if (index == 57) { return ServerJinguiAcceptedTransportH2StaticHeaderField("transfer-encoding", "") }
-    if (index == 58) { return ServerJinguiAcceptedTransportH2StaticHeaderField("user-agent", "") }
-    if (index == 59) { return ServerJinguiAcceptedTransportH2StaticHeaderField("vary", "") }
-    if (index == 60) { return ServerJinguiAcceptedTransportH2StaticHeaderField("via", "") }
-    if (index == 61) { return ServerJinguiAcceptedTransportH2StaticHeaderField("www-authenticate", "") }
-    throw Exception(
-        "H2 HPACK static-only decode cannot resolve index=${index} without dynamic table support"
-    )
-}
-
-func ensureServerJinguiAcceptedTransportSessionCodecReady(
-    session: ContractHttpServerAcceptedTransportSession
-): Unit {
-    if (!session.secureSessionReady) {
-        throw Exception(
-            "accepted transport/session application-data codec requires secureSessionReady=true, got status=${session.status.toString()}"
-        )
-    }
+    text[..prefix.size] == prefix
 }
 
 func buildServerContractHttpServerAttachPlan(
@@ -2461,10 +254,12 @@ public class ServerTlsIngressContext {
     }
 
     public func buildJinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator(
-        session: ContractHttpServerAcceptedTransportSession
+        session: ContractHttpServerAcceptedTransportSession,
+        hpackDecoderState!: ?ServerJinguiAcceptedTransportH2HpackDecoderState = None
     ): JinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator {
         JinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator(
-            session
+            session,
+            hpackDecoderState: hpackDecoderState
         )
     }
 
@@ -2724,6 +519,7 @@ public class ServerJinguiHttpServerAttachPlanSnapshot {
 }
 
 public class ServerEngineListenOption {
+    public let concurrency: Int64
     public let addr: String
     public let port: UInt16
     public let readTimeout: Duration
@@ -2752,6 +548,7 @@ public class ServerEngineListenOption {
         tlsCertFile: String,
         tlsKeyFile: String,
         enableTlsPrecheck: Bool,
+        concurrency!: Int64 = 256 * 1024,
         serverPreferredBackendHint!: String = "",
         allowExperimentalServerBackend!: Bool = false,
         preparedTlsMaterialLoader!: ?ServerPreparedTlsMaterialLoader = None,
@@ -2761,6 +558,8 @@ public class ServerEngineListenOption {
         jinguiAcceptedTransportSessionHook!:
             ?ServerJinguiAcceptedTransportSessionHook = None
     ) {
+        if (concurrency <= 0) { throw Exception("server concurrency must be positive") }
+        this.concurrency = concurrency
         this.addr = addr
         this.port = port
         this.readTimeout = readTimeout
@@ -3013,11 +812,13 @@ public class ServerEngineListenOption {
     }
 
     public func buildJinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator(
-        session: ContractHttpServerAcceptedTransportSession
+        session: ContractHttpServerAcceptedTransportSession,
+        hpackDecoderState!: ?ServerJinguiAcceptedTransportH2HpackDecoderState = None
     ): JinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator {
         loadTlsIngressContext()
             .buildJinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator(
-                session
+                session,
+                hpackDecoderState: hpackDecoderState
             )
     }
 
@@ -3120,15 +921,582 @@ public class ServerEngineListenOption {
                 session,
                 readySnapshot,
                 carrier.responseStatus,
-                cloneServerEngineHeaders(carrier.responseHeaders),
-                carrier.socketWriteCount,
-                carrier.totalEncodedSocketBytes
+                carrier.responseHeaderFieldsForH2(),
+                carrier.responseWriterLifecycle.socketWriteCount,
+                carrier.responseWriterLifecycle.totalEncodedSocketBytes
             )
         } finally {
             if (closeSocketAfterTurn && !acceptedSocket.isClosed()) {
                 acceptedSocket.close()
             }
         }
+    }
+
+    func serveJinguiAcceptedTransportSessionLogicalRequestH2DataResponseTurnCore(
+        session: ContractHttpServerAcceptedTransportSession,
+        acceptedSocket: TcpSocket,
+        app: App,
+        request: ServerJinguiAcceptedTransportLogicalRequest,
+        maxFragmentLen!: Int64 = 16384,
+        closeSocketAfterTurn!: Bool = true,
+        responseInitialConnectionSendBudget!: ?Int64 = None,
+        responseInitialStreamSendBudget!: ?Int64 = None,
+        responseWindowUpdateFramesBeforeRetry!:
+            Array<JinguiAcceptedTransportH2FrameWireSnapshot> = [],
+        responseWindowUpdateFramePoller!:
+            ?JinguiAcceptedTransportH2PeerControlFramePoller = None,
+        responseWindowUpdateMaxPollAttempts!: Int64 = 1,
+        responseSchedulerTrace!:
+            ?JinguiAcceptedTransportH2ResponseTurnSchedulerTrace = None
+    ): ServerJinguiAcceptedTransportSocketResponseTurnResult {
+        let readySnapshot = notifyJinguiAcceptedTransportSession(session)
+        let carrier = ServerJinguiAcceptedTransportSocketResponseCarrier(
+            request,
+            acceptedSocket
+        )
+        let capturedBodyWrites = ArrayList<Array<UInt8>>()
+        let captureCarrier =
+            wrapCurrentRequestCarrierResponseWriter(carrier, { =>
+                openSinkBackedResponseTransportWriter({ bytes =>
+                    capturedBodyWrites.add(cloneServerEngineUInt8Array(bytes))
+                })
+            })
+        let wrappedCarrier =
+            wrapCurrentRequestCarrierWithJinguiAcceptedTransportApplicationDataResponse(
+                session,
+                carrier,
+                maxFragmentLen: maxFragmentLen
+            )
+        try {
+            app.handleRequest(captureCarrier)
+            commitJinguiAcceptedTransportCapturedH2DataResponseBody(
+                session,
+                request,
+                wrappedCarrier,
+                carrier.responseStatus,
+                carrier.responseHeaderFieldsForH2(),
+                capturedBodyWrites,
+                responseInitialConnectionSendBudget:
+                    responseInitialConnectionSendBudget,
+                responseInitialStreamSendBudget:
+                    responseInitialStreamSendBudget,
+                responseWindowUpdateFramesBeforeRetry:
+                    responseWindowUpdateFramesBeforeRetry,
+                responseWindowUpdateFramePoller:
+                    responseWindowUpdateFramePoller,
+                responseWindowUpdateMaxPollAttempts:
+                    responseWindowUpdateMaxPollAttempts,
+                responseSchedulerTrace: responseSchedulerTrace,
+                responseWriterLifecycle: Some(carrier.responseWriterLifecycle)
+            )
+            ServerJinguiAcceptedTransportSocketResponseTurnResult(
+                session,
+                readySnapshot,
+                carrier.responseStatus,
+                carrier.responseHeaderFieldsForH2(),
+                carrier.responseWriterLifecycle.socketWriteCount,
+                carrier.responseWriterLifecycle.totalEncodedSocketBytes
+            )
+        } finally {
+            if (closeSocketAfterTurn && !acceptedSocket.isClosed()) {
+                acceptedSocket.close()
+            }
+        }
+    }
+
+    public func serveJinguiAcceptedTransportSessionLogicalRequestH2DataResponseTurn(
+        session: ContractHttpServerAcceptedTransportSession,
+        acceptedSocket: TcpSocket,
+        app: App,
+        request: ServerJinguiAcceptedTransportLogicalRequest,
+        maxFragmentLen!: Int64 = 16384,
+        closeSocketAfterTurn!: Bool = true,
+        responseInitialConnectionSendBudget!: ?Int64 = None,
+        responseInitialStreamSendBudget!: ?Int64 = None,
+        responseWindowUpdateFramesBeforeRetry!:
+            Array<JinguiAcceptedTransportH2FrameWireSnapshot> = [],
+        responseWindowUpdateFramePoller!:
+            ?JinguiAcceptedTransportH2PeerControlFramePoller = None,
+        responseWindowUpdateMaxPollAttempts!: Int64 = 1,
+        responseSchedulerTrace!:
+            ?JinguiAcceptedTransportH2ResponseTurnSchedulerTrace = None
+    ): ServerJinguiAcceptedTransportSocketResponseTurnResult {
+        serveJinguiAcceptedTransportSessionLogicalRequestH2DataResponseTurnCore(
+            session,
+            acceptedSocket,
+            app,
+            request,
+            maxFragmentLen: maxFragmentLen,
+            closeSocketAfterTurn: closeSocketAfterTurn,
+            responseInitialConnectionSendBudget:
+                responseInitialConnectionSendBudget,
+            responseInitialStreamSendBudget:
+                responseInitialStreamSendBudget,
+            responseWindowUpdateFramesBeforeRetry:
+                responseWindowUpdateFramesBeforeRetry,
+            responseWindowUpdateFramePoller:
+                responseWindowUpdateFramePoller,
+            responseWindowUpdateMaxPollAttempts:
+                responseWindowUpdateMaxPollAttempts,
+            responseSchedulerTrace: responseSchedulerTrace
+        )
+    }
+
+    func commitJinguiAcceptedTransportCapturedH2DataResponseBody(
+        session: ContractHttpServerAcceptedTransportSession,
+        request: ServerJinguiAcceptedTransportLogicalRequest,
+        wrappedCarrier: CurrentRequestCarrier,
+        responseStatus: UInt16,
+        responseHeaders: Array<ServerJinguiAcceptedTransportResponseHeaderField>,
+        capturedBodyWrites: ArrayList<Array<UInt8>>,
+        responseInitialConnectionSendBudget!: ?Int64 = None,
+        responseInitialStreamSendBudget!: ?Int64 = None,
+        responseWindowUpdateFramesBeforeRetry!:
+            Array<JinguiAcceptedTransportH2FrameWireSnapshot> = [],
+        responseWindowUpdateFramePoller!:
+            ?JinguiAcceptedTransportH2PeerControlFramePoller = None,
+        responseWindowUpdateMaxPollAttempts!: Int64 = 1,
+        responseSchedulerTrace!:
+            ?JinguiAcceptedTransportH2ResponseTurnSchedulerTrace = None,
+        responseWriterLifecycle!:
+            ?ServerJinguiAcceptedTransportSocketResponseWriterLifecycle = None
+    ): Unit {
+        var totalCapturedBytes: Int64 = 0
+        for (bodyWrite in capturedBodyWrites) {
+            totalCapturedBytes += bodyWrite.size
+        }
+        let handoff =
+            JinguiAcceptedTransportH2AcceptedSocketResponseWriterHandoffGate(
+                buildServerJinguiAcceptedTransportDescriptorSnapshot(
+                    session.transport
+                ),
+                wrappedCarrier
+            )
+        let schedulerTrace =
+            match (responseSchedulerTrace) {
+                case Some(trace) => trace
+                case None =>
+                    JinguiAcceptedTransportH2ResponseTurnSchedulerTrace(
+                        request.streamId
+                    )
+            }
+        if (totalCapturedBytes <= 0) {
+            let _ =
+                handoff.commitFrameWireSnapshot(
+                    "accepted-socket-application-data-empty-response-headers-turn",
+                    buildJinguiAcceptedTransportH2ResponseHeadersFrameWireSnapshot(
+                        request.streamId,
+                        responseStatus,
+                        responseHeaders,
+                        endStream: true
+                    )
+                )
+            schedulerTrace.markCompleted()
+            return
+        }
+        let _ =
+            handoff.commitFrameWireSnapshot(
+                "accepted-socket-application-data-response-headers-turn",
+                buildJinguiAcceptedTransportH2ResponseHeadersFrameWireSnapshot(
+                    request.streamId,
+                    responseStatus,
+                    responseHeaders
+                )
+            )
+        let responseBudget = totalCapturedBytes + 16384
+        let initialConnectionSendBudget =
+            match (responseInitialConnectionSendBudget) {
+                case Some(budget) => budget
+                case None => responseBudget
+            }
+        let initialStreamSendBudget =
+            match (responseInitialStreamSendBudget) {
+                case Some(budget) => budget
+                case None => responseBudget
+            }
+        let model =
+            JinguiAcceptedTransportH2FlowBudgetModel(
+                initialConnectionSendBudget,
+                initialStreamSendBudget
+            )
+        let gate = JinguiAcceptedTransportH2WriterFlowGate(model)
+        let queue = JinguiAcceptedTransportH2WriterFlowQueue(gate)
+        model.observeHeaders(
+            JinguiAcceptedTransportH2HeaderBlockSnapshot(
+                request.streamId,
+                false,
+                false,
+                false,
+                false,
+                0,
+                0,
+                serverEngineUInt8ToByteArray(request.path.toArray())
+            )
+        )
+        var i: Int64 = 0
+        while (i < capturedBodyWrites.size) {
+            let bodyWrite = capturedBodyWrites[i]
+            if (bodyWrite.size > 0) {
+                let endStream = i + 1 == capturedBodyWrites.size
+                let payload = serverEngineUInt8ToByteArray(bodyWrite)
+                let _ =
+                    queue.enqueueDataLengthWithEndStream(
+                        request.streamId,
+                        payload.size,
+                        endStream
+                    )
+                schedulerTrace.recordQueuedBodyWrite(byteCount: payload.size)
+                let staticRetryWindowUpdatesAvailable =
+                    request.peerWindowUpdateFrames.size > 0 ||
+                    responseWindowUpdateFramesBeforeRetry.size > 0
+                let dynamicRetryWindowUpdatePollerAvailable =
+                    match (responseWindowUpdateFramePoller) {
+                        case Some(_) => true
+                        case None => false
+                    }
+                var staticRetryWindowUpdatesConsumed = false
+                var recoveryRound: Int64 = 0
+                let recoveryRoundLimit =
+                    if (responseWindowUpdateMaxPollAttempts > 0) {
+                        responseWindowUpdateMaxPollAttempts
+                    } else {
+                        1
+                    }
+                var payloadCommitted = false
+                var payloadOffset: Int64 = 0
+                while (!payloadCommitted) {
+                    schedulerTrace.recordWriteAttempt()
+                    try {
+                        let chunkByteCount =
+                            nextJinguiAcceptedTransportH2ResponseDataChunkByteCount(
+                                payload.size,
+                                payloadOffset,
+                                model,
+                                request.streamId
+                            )
+                        let chunk =
+                            cloneServerEngineByteWindow(
+                                payload,
+                                payloadOffset,
+                                chunkByteCount
+                            )
+                        let _ =
+                            handoff.commitNextQueuedDataPayload(
+                                "accepted-socket-application-data-response-writer-turn",
+                                queue,
+                                chunk
+                            )
+                        payloadOffset += chunkByteCount
+                        schedulerTrace.recordCommittedBodyBytes(
+                            chunkByteCount
+                        )
+                        schedulerTrace.recordCommittedDataFrame()
+                        payloadCommitted = payloadOffset >= payload.size
+                    } catch (e: Exception) {
+                        if (
+                            !isJinguiAcceptedTransportH2WaitingForWindowUpdateError(
+                                e
+                            )
+                        ) {
+                            throw e
+                        }
+                        if (
+                            recoveryRound >= recoveryRoundLimit ||
+                            (
+                                staticRetryWindowUpdatesAvailable &&
+                                staticRetryWindowUpdatesConsumed
+                            )
+                        ) {
+                            schedulerTrace.recordClose(
+                                jinguiAcceptedTransportH2ResponseWindowUpdateStallCloseReason()
+                            )
+                            closeJinguiAcceptedTransportH2ResponseWriterLifecycleAfterWindowUpdateStall(
+                                responseWriterLifecycle
+                            )
+                            throwJinguiAcceptedTransportH2ResponseWindowUpdateStallClosed(
+                                e,
+                                responseWriterLifecycle
+                            )
+                        }
+                        let retryWindowUpdateResolution =
+                            resolveJinguiAcceptedTransportH2ResponseRetryWindowUpdateFrames(
+                                request,
+                                responseWindowUpdateFramesBeforeRetry,
+                                responseWindowUpdateFramePoller:
+                                    responseWindowUpdateFramePoller,
+                                responseWindowUpdateMaxPollAttempts:
+                                    if (
+                                        dynamicRetryWindowUpdatePollerAvailable &&
+                                        !staticRetryWindowUpdatesAvailable
+                                    ) {
+                                        1
+                                    } else {
+                                        responseWindowUpdateMaxPollAttempts
+                                    }
+                            )
+                        let retryWindowUpdateFrames =
+                            retryWindowUpdateResolution.frames
+                        recoveryRound += 1
+                        schedulerTrace.recordWindowUpdateFrameResolution(
+                            retryWindowUpdateResolution
+                        )
+                        if (dynamicRetryWindowUpdatePollerAvailable) {
+                            schedulerTrace.recordPeerControlPollRound(
+                                retryWindowUpdateFrames
+                            )
+                        }
+                        if (retryWindowUpdateFrames.size == 0) {
+                            if (
+                                dynamicRetryWindowUpdatePollerAvailable &&
+                                !staticRetryWindowUpdatesAvailable &&
+                                recoveryRound < recoveryRoundLimit
+                            ) {
+                                continue
+                            }
+                            schedulerTrace.recordClose(
+                                jinguiAcceptedTransportH2ResponseWindowUpdateStallCloseReason()
+                            )
+                            closeJinguiAcceptedTransportH2ResponseWriterLifecycleAfterWindowUpdateStall(
+                                responseWriterLifecycle
+                            )
+                            throwJinguiAcceptedTransportH2ResponseWindowUpdateStallClosed(
+                                e,
+                                responseWriterLifecycle
+                            )
+                        }
+                        for (frame in retryWindowUpdateFrames) {
+                            let _ = model.observeWindowUpdateFrame(frame)
+                        }
+                        if (staticRetryWindowUpdatesAvailable) {
+                            staticRetryWindowUpdatesConsumed = true
+                        }
+                    }
+                    if (payloadCommitted) {
+                        schedulerTrace.recordCommittedBodyWrite()
+                    }
+                }
+            }
+            i += 1
+        }
+        schedulerTrace.markCompleted()
+    }
+
+    func nextJinguiAcceptedTransportH2ResponseDataChunkByteCount(
+        payloadSize: Int64,
+        payloadOffset: Int64,
+        model: JinguiAcceptedTransportH2FlowBudgetModel,
+        streamId: Int64
+    ): Int64 {
+        let remaining = payloadSize - payloadOffset
+        if (remaining <= 0) {
+            throw Exception(
+                "H2 response DATA chunk requires positive remaining payload bytes, remaining=${remaining}"
+            )
+        }
+        var chunkLimit: Int64 = 16384
+        if (remaining < chunkLimit) {
+            chunkLimit = remaining
+        }
+        let connectionBudget = model.connectionSendBudget()
+        let streamBudget = model.streamSendBudget(streamId)
+        if (connectionBudget < chunkLimit) {
+            chunkLimit = connectionBudget
+        }
+        if (streamBudget < chunkLimit) {
+            chunkLimit = streamBudget
+        }
+        if (chunkLimit > 0) {
+            return chunkLimit
+        }
+        1
+    }
+
+    func isJinguiAcceptedTransportH2WaitingForWindowUpdateError(
+        e: Exception
+    ): Bool {
+        e.message.contains("waiting for WINDOW_UPDATE")
+    }
+
+    func jinguiAcceptedTransportH2ResponseWindowUpdateStallCloseReason(): String {
+        "h2-response-data-window-update-stall"
+    }
+
+    func closeJinguiAcceptedTransportH2ResponseWriterLifecycleAfterWindowUpdateStall(
+        responseWriterLifecycle:
+            ?ServerJinguiAcceptedTransportSocketResponseWriterLifecycle
+    ): Unit {
+        match (responseWriterLifecycle) {
+            case Some(lifecycle) =>
+                if (!lifecycle.closed) {
+                    lifecycle.closeResponseWriterLifecycle(
+                        reason:
+                            jinguiAcceptedTransportH2ResponseWindowUpdateStallCloseReason()
+                    )
+                }
+            case None => ()
+        }
+    }
+
+    func jinguiAcceptedTransportH2ResponseWindowUpdateStallLifecycleStatus(
+        responseWriterLifecycle:
+            ?ServerJinguiAcceptedTransportSocketResponseWriterLifecycle
+    ): String {
+        match (responseWriterLifecycle) {
+            case Some(lifecycle) =>
+                let closedStatus = if (lifecycle.closed) { "true" } else { "false" }
+                "closed=${closedStatus}; reason=${lifecycle.closeReason}"
+            case None => "closed=unknown; reason=no-lifecycle"
+        }
+    }
+
+    func throwJinguiAcceptedTransportH2ResponseWindowUpdateStallClosed(
+        e: Exception,
+        responseWriterLifecycle:
+            ?ServerJinguiAcceptedTransportSocketResponseWriterLifecycle
+    ): Nothing {
+        throw Exception(
+            "${e.message}; response writer lifecycle closed: ${jinguiAcceptedTransportH2ResponseWindowUpdateStallCloseReason()}; lifecycle ${jinguiAcceptedTransportH2ResponseWindowUpdateStallLifecycleStatus(responseWriterLifecycle)}"
+        )
+    }
+
+    func resolveJinguiAcceptedTransportH2ResponseRetryWindowUpdateFrames(
+        request: ServerJinguiAcceptedTransportLogicalRequest,
+        explicitWindowUpdateFrames:
+            Array<JinguiAcceptedTransportH2FrameWireSnapshot>,
+        responseWindowUpdateFramePoller!:
+            ?JinguiAcceptedTransportH2PeerControlFramePoller = None,
+        responseWindowUpdateMaxPollAttempts!: Int64 = 1
+    ): JinguiAcceptedTransportH2ResponseRetryWindowUpdateFrameResolution {
+        if (request.peerWindowUpdateFrames.size > 0) {
+            return JinguiAcceptedTransportH2ResponseRetryWindowUpdateFrameResolution(
+                request.peerWindowUpdateFrames,
+                request.peerWindowUpdateFrames.size,
+                0,
+                0,
+                0
+            )
+        }
+        if (explicitWindowUpdateFrames.size > 0) {
+            return JinguiAcceptedTransportH2ResponseRetryWindowUpdateFrameResolution(
+                explicitWindowUpdateFrames,
+                0,
+                explicitWindowUpdateFrames.size,
+                0,
+                0
+            )
+        }
+        match (responseWindowUpdateFramePoller) {
+            case Some(poller) =>
+                let pollAttempts = if (responseWindowUpdateMaxPollAttempts > 0) {
+                    responseWindowUpdateMaxPollAttempts
+                } else {
+                    1
+                }
+                var attempt: Int64 = 0
+                var pollerAttemptCount: Int64 = 0
+                while (attempt < pollAttempts) {
+                    let frames = poller()
+                    pollerAttemptCount += 1
+                    if (frames.size > 0) {
+                        return JinguiAcceptedTransportH2ResponseRetryWindowUpdateFrameResolution(
+                            frames,
+                            0,
+                            0,
+                            frames.size,
+                            pollerAttemptCount
+                        )
+                    }
+                    attempt += 1
+                }
+                JinguiAcceptedTransportH2ResponseRetryWindowUpdateFrameResolution(
+                    [],
+                    0,
+                    0,
+                    0,
+                    pollerAttemptCount
+                )
+            case None =>
+                JinguiAcceptedTransportH2ResponseRetryWindowUpdateFrameResolution(
+                    [],
+                    0,
+                    0,
+                    0,
+                    0
+                )
+        }
+    }
+
+    public func buildJinguiAcceptedTransportH2SocketPeerWindowUpdateFramePoller(
+        session: ContractHttpServerAcceptedTransportSession,
+        acceptedSocket: TcpSocket,
+        streamId: Int64,
+        readChunkSize!: Int64 = 4096,
+        maxReadAttempts!: Int64 = 1
+    ): JinguiAcceptedTransportH2PeerControlFramePoller {
+        let chunkSize = if (readChunkSize > 0) {
+            readChunkSize
+        } else {
+            4096
+        }
+        let readAttempts = if (maxReadAttempts > 0) {
+            maxReadAttempts
+        } else {
+            1
+        }
+        let recordAccumulator = JinguiAcceptedTransportRecordWireAccumulator()
+        let frameAccumulator = JinguiAcceptedTransportH2FrameWireAccumulator()
+        { =>
+            let out = ArrayList<JinguiAcceptedTransportH2FrameWireSnapshot>()
+            var attempt: Int64 = 0
+            while (attempt < readAttempts && out.size == 0) {
+                let buf = Array<UInt8>(chunkSize, repeat: 0)
+                let n = acceptedSocket.read(buf)
+                if (n <= 0) {
+                    break
+                }
+                recordAccumulator.append(
+                    serverEngineUInt8ToByteArray(buf[..n])
+                )
+                let records = recordAccumulator.drainCompleteRecords()
+                if (records.size > 0) {
+                    frameAccumulator.append(
+                        openAndReassembleJinguiAcceptedTransportApplicationData(
+                            session,
+                            records
+                        )
+                    )
+                }
+                let filtered =
+                    filterJinguiAcceptedTransportH2SocketPeerWindowUpdateFrames(
+                        streamId,
+                        frameAccumulator.drainCompleteFrames()
+                    )
+                for (frame in filtered) {
+                    out.add(frame)
+                }
+                attempt += 1
+            }
+            out.toArray()
+        }
+    }
+
+    func filterJinguiAcceptedTransportH2SocketPeerWindowUpdateFrames(
+        streamId: Int64,
+        frameWires: Array<Array<Byte>>
+    ): Array<JinguiAcceptedTransportH2FrameWireSnapshot> {
+        let out = ArrayList<JinguiAcceptedTransportH2FrameWireSnapshot>()
+        for (frameWire in frameWires) {
+            let frame = parseJinguiAcceptedTransportH2FrameWire(frameWire)
+            if (frame.frameType != UInt8(0x8)) {
+                continue
+            }
+            let windowUpdate =
+                parseJinguiAcceptedTransportH2WindowUpdateFrame(frame)
+            if (windowUpdate.connectionScoped || windowUpdate.streamId == streamId) {
+                out.add(frame)
+            }
+        }
+        out.toArray()
     }
 
     func serveJinguiAcceptedTransportSessionApplicationDataLogicalRequestTurnBuildAndServeCore(
@@ -3153,7 +1521,6 @@ public class ServerEngineListenOption {
             closeSocketAfterTurn: closeSocketAfterTurn
         )
     }
-
     func buildJinguiAcceptedTransportLogicalRequestFromApplicationDataFragmentedRecordWireH2HeaderBlockCore(
         session: ContractHttpServerAcceptedTransportSession,
         encodedRequestWireFragments: Array<Array<Byte>>,
@@ -3264,27 +1631,48 @@ public class ServerEngineListenOption {
     func buildJinguiAcceptedTransportLogicalRequestFromAcceptedSocketApplicationDataFragmentedRecordWireH2HeadersPlusDataCore(
         session: ContractHttpServerAcceptedTransportSession,
         acceptedSocket: TcpSocket,
-        readChunkSize!: Int64 = 4096
+        readChunkSize!: Int64 = 4096,
+        hpackDecoderState!:
+            ?ServerJinguiAcceptedTransportH2HpackDecoderState = None,
+        requestAccumulator!:
+            ?JinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator = None
     ): ServerJinguiAcceptedTransportLogicalRequest {
-        let requestAccumulator =
+        var allowBufferedCarryover = false
+        var logicalRequestAccumulator =
             buildJinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator(
-                session
+                session,
+                hpackDecoderState: hpackDecoderState
             )
+        if (let Some(accumulator) <- requestAccumulator) {
+            logicalRequestAccumulator = accumulator
+            allowBufferedCarryover = true
+        }
         let chunkSize = if (readChunkSize > 0) {
             readChunkSize
         } else {
             4096
         }
         let buf = Array<UInt8>(chunkSize, repeat: 0)
+        logicalRequestAccumulator.append([])
+        let carried = logicalRequestAccumulator.drainCompleteLogicalRequests()
+        if (carried.size > 0) {
+            if (carried.size != 1) {
+                throw Exception(
+                    "accepted-session accepted-socket fragmented-record-wire headers-plus-data request-turn expects exactly one buffered carryover logical request, got count=${carried.size}"
+                )
+            }
+            return carried[0]
+        }
         while (true) {
             let n = acceptedSocket.read(buf)
             if (n <= 0) {
                 break
             }
-            requestAccumulator.append(
+            logicalRequestAccumulator.append(
                 serverEngineUInt8ToByteArray(buf[..n])
             )
-            let completed = requestAccumulator.drainCompleteLogicalRequests()
+            let completed =
+                logicalRequestAccumulator.drainCompleteLogicalRequests()
             if (completed.size == 0) {
                 continue
             }
@@ -3293,39 +1681,41 @@ public class ServerEngineListenOption {
                     "accepted-session accepted-socket fragmented-record-wire headers-plus-data request-turn expects exactly one logical request, got count=${completed.size}"
                 )
             }
-            let bufferedRecordWireBytes =
-                requestAccumulator.bufferedRecordWireByteCount()
-            let bufferedH2FrameWireBytes =
-                requestAccumulator.bufferedH2FrameWireByteCount()
-            let hasOpenHeaderBlock =
-                requestAccumulator.hasOpenHeaderBlock()
-            let bufferedHeaderBlockBytes =
-                requestAccumulator.bufferedHeaderBlockByteCount()
-            let bufferedBodyBytes =
-                requestAccumulator.bufferedBodyByteCount()
-            if (
-                bufferedRecordWireBytes != 0 ||
-                bufferedH2FrameWireBytes != 0 ||
-                hasOpenHeaderBlock ||
-                bufferedHeaderBlockBytes != 0 ||
-                bufferedBodyBytes != 0
-            ) {
-                throw Exception(
-                    "accepted-session accepted-socket fragmented-record-wire headers-plus-data request-turn expects fully drained ingress after one logical request, bufferedRecordWireBytes=${bufferedRecordWireBytes}, bufferedH2FrameWireBytes=${bufferedH2FrameWireBytes}, hasOpenHeaderBlock=${hasOpenHeaderBlock}, bufferedHeaderBlockBytes=${bufferedHeaderBlockBytes}, bufferedBodyBytes=${bufferedBodyBytes}"
-                )
+            if (!allowBufferedCarryover) {
+                let bufferedRecordWireBytes =
+                    logicalRequestAccumulator.bufferedRecordWireByteCount()
+                let bufferedH2FrameWireBytes =
+                    logicalRequestAccumulator.bufferedH2FrameWireByteCount()
+                let hasOpenHeaderBlock =
+                    logicalRequestAccumulator.hasOpenHeaderBlock()
+                let bufferedHeaderBlockBytes =
+                    logicalRequestAccumulator.bufferedHeaderBlockByteCount()
+                let bufferedBodyBytes =
+                    logicalRequestAccumulator.bufferedBodyByteCount()
+                if (
+                    bufferedRecordWireBytes != 0 ||
+                    bufferedH2FrameWireBytes != 0 ||
+                    hasOpenHeaderBlock ||
+                    bufferedHeaderBlockBytes != 0 ||
+                    bufferedBodyBytes != 0
+                ) {
+                    throw Exception(
+                        "accepted-session accepted-socket fragmented-record-wire headers-plus-data request-turn expects fully drained ingress after one logical request, bufferedRecordWireBytes=${bufferedRecordWireBytes}, bufferedH2FrameWireBytes=${bufferedH2FrameWireBytes}, hasOpenHeaderBlock=${hasOpenHeaderBlock}, bufferedHeaderBlockBytes=${bufferedHeaderBlockBytes}, bufferedBodyBytes=${bufferedBodyBytes}"
+                    )
+                }
             }
             return completed[0]
         }
         let bufferedRecordWireBytes =
-            requestAccumulator.bufferedRecordWireByteCount()
+            logicalRequestAccumulator.bufferedRecordWireByteCount()
         let bufferedH2FrameWireBytes =
-            requestAccumulator.bufferedH2FrameWireByteCount()
+            logicalRequestAccumulator.bufferedH2FrameWireByteCount()
         let hasOpenHeaderBlock =
-            requestAccumulator.hasOpenHeaderBlock()
+            logicalRequestAccumulator.hasOpenHeaderBlock()
         let bufferedHeaderBlockBytes =
-            requestAccumulator.bufferedHeaderBlockByteCount()
+            logicalRequestAccumulator.bufferedHeaderBlockByteCount()
         let bufferedBodyBytes =
-            requestAccumulator.bufferedBodyByteCount()
+            logicalRequestAccumulator.bufferedBodyByteCount()
         throw Exception(
             "accepted-session accepted-socket fragmented-record-wire headers-plus-data request-turn expected one logical request before socket read ended, bufferedRecordWireBytes=${bufferedRecordWireBytes}, bufferedH2FrameWireBytes=${bufferedH2FrameWireBytes}, hasOpenHeaderBlock=${hasOpenHeaderBlock}, bufferedHeaderBlockBytes=${bufferedHeaderBlockBytes}, bufferedBodyBytes=${bufferedBodyBytes}"
         )
@@ -3382,6 +1772,57 @@ public class ServerEngineListenOption {
             request,
             maxFragmentLen: maxFragmentLen,
             closeSocketAfterTurn: closeSocketAfterTurn
+        )
+    }
+
+    public func serveJinguiAcceptedTransportSocketLogicalRequestH2DataResponseTurn(
+        acceptedSocket: TcpSocket,
+        app: App,
+        request: ServerJinguiAcceptedTransportLogicalRequest,
+        encodedClientHello: Array<Byte>,
+        serverKeyExchangePrivate: Array<Byte>,
+        transportId!: String = "accepted-transport",
+        maxFragmentLen!: Int64 = 16384,
+        closeSocketAfterTurn!: Bool = true,
+        policy!: ContractTlsHttpNegotiationPolicy = ContractTlsHttpNegotiationPolicy(),
+        responseInitialConnectionSendBudget!: ?Int64 = None,
+        responseInitialStreamSendBudget!: ?Int64 = None,
+        responseWindowUpdateFramesBeforeRetry!:
+            Array<JinguiAcceptedTransportH2FrameWireSnapshot> = [],
+        responseWindowUpdateFramePoller!:
+            ?JinguiAcceptedTransportH2PeerControlFramePoller = None,
+        responseWindowUpdateMaxPollAttempts!: Int64 = 1,
+        responseSchedulerTrace!:
+            ?JinguiAcceptedTransportH2ResponseTurnSchedulerTrace = None
+    ): ServerJinguiAcceptedTransportSocketResponseTurnResult {
+        let transport = buildServerAcceptedTransportDescriptorFromSocket(
+            acceptedSocket,
+            transportId
+        )
+        let session = attachJinguiAcceptedTransportTls13X25519(
+            transport,
+            encodedClientHello,
+            serverKeyExchangePrivate,
+            policy: policy
+        )
+        serveJinguiAcceptedTransportSessionLogicalRequestH2DataResponseTurnCore(
+            session,
+            acceptedSocket,
+            app,
+            request,
+            maxFragmentLen: maxFragmentLen,
+            closeSocketAfterTurn: closeSocketAfterTurn,
+            responseInitialConnectionSendBudget:
+                responseInitialConnectionSendBudget,
+            responseInitialStreamSendBudget:
+                responseInitialStreamSendBudget,
+            responseWindowUpdateFramesBeforeRetry:
+                responseWindowUpdateFramesBeforeRetry,
+            responseWindowUpdateFramePoller:
+                responseWindowUpdateFramePoller,
+            responseWindowUpdateMaxPollAttempts:
+                responseWindowUpdateMaxPollAttempts,
+            responseSchedulerTrace: responseSchedulerTrace
         )
     }
 
@@ -3471,13 +1912,19 @@ public class ServerEngineListenOption {
         app: App,
         readChunkSize!: Int64 = 4096,
         maxFragmentLen!: Int64 = 16384,
-        closeSocketAfterTurn!: Bool = true
+        closeSocketAfterTurn!: Bool = true,
+        hpackDecoderState!:
+            ?ServerJinguiAcceptedTransportH2HpackDecoderState = None,
+        requestAccumulator!:
+            ?JinguiAcceptedTransportApplicationDataH2HeadersPlusDataLogicalRequestAccumulator = None
     ): ServerJinguiAcceptedTransportSocketResponseTurnResult {
         let request =
             buildJinguiAcceptedTransportLogicalRequestFromAcceptedSocketApplicationDataFragmentedRecordWireH2HeadersPlusDataCore(
                 session,
                 acceptedSocket,
-                readChunkSize: readChunkSize
+                readChunkSize: readChunkSize,
+                hpackDecoderState: hpackDecoderState,
+                requestAccumulator: requestAccumulator
             )
         serveJinguiAcceptedTransportSessionLogicalRequestTurnCore(
             session,
@@ -3533,6 +1980,8 @@ public class ServerEngineListenOption {
         maxFragmentLen!: Int64 = 16384,
         closeSocketAfterTurn!: Bool = true,
         policy!: ContractTlsHttpNegotiationPolicy = ContractTlsHttpNegotiationPolicy(),
+        hpackDecoderState!:
+            ?ServerJinguiAcceptedTransportH2HpackDecoderState = None,
         attachedSessionReadyHook!:
             ?ServerJinguiAcceptedTransportAttachedSessionReadyHook = None
     ): ServerJinguiAcceptedTransportSocketResponseTurnResult {
@@ -3555,7 +2004,8 @@ public class ServerEngineListenOption {
             app,
             readChunkSize: readChunkSize,
             maxFragmentLen: maxFragmentLen,
-            closeSocketAfterTurn: closeSocketAfterTurn
+            closeSocketAfterTurn: closeSocketAfterTurn,
+            hpackDecoderState: hpackDecoderState
         )
     }
 
@@ -3568,6 +2018,8 @@ public class ServerEngineListenOption {
         maxFragmentLen!: Int64 = 16384,
         closeSocketAfterTurn!: Bool = true,
         policy!: ContractTlsHttpNegotiationPolicy = ContractTlsHttpNegotiationPolicy(),
+        hpackDecoderState!:
+            ?ServerJinguiAcceptedTransportH2HpackDecoderState = None,
         attachedSessionReadyHook!:
             ?ServerJinguiAcceptedTransportAttachedSessionReadyHook = None
     ): ServerJinguiAcceptedTransportSocketResponseTurnResult {
@@ -3589,7 +2041,8 @@ public class ServerEngineListenOption {
             app,
             readChunkSize: readChunkSize,
             maxFragmentLen: maxFragmentLen,
-            closeSocketAfterTurn: closeSocketAfterTurn
+            closeSocketAfterTurn: closeSocketAfterTurn,
+            hpackDecoderState: hpackDecoderState
         )
     }
 
@@ -3815,6 +2268,14 @@ public interface ServerEngine {
     func shutdown(): Unit
 }
 
+/// Optional phased-shutdown capability. Engines that implement this contract
+/// can stop accepting new connections before App runs user shutdown hooks.
+/// Full request/connection drain and resource settlement remain owned by
+/// ServerEngine.shutdown().
+public interface ServerEngineStopAcceptingProvider {
+    func stopAccepting(): Unit
+}
+
 public interface ServerEngineTransportTouchpointOverride {
     func overrideTransportTouchpoint(
         addr: String,
@@ -3830,8 +2291,1295 @@ public class SocketServerEngineShellException <: Exception {
     }
 }
 
-public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouchpointOverride {
-    public init() {}
+public struct SocketServerEngineShellProductionCandidateEvidence {
+    public let acceptedConnectionLimit: Int64
+    public let tlsEnabled: Bool
+    public let shutdownStopProof: Bool
+    public let keepAliveSoakProof: Bool
+    public let streamFileParityProof: Bool
+    public let stdxParityProof: Bool
+
+    public init(
+        acceptedConnectionLimit: Int64,
+        tlsEnabled: Bool,
+        shutdownStopProof: Bool,
+        keepAliveSoakProof: Bool,
+        streamFileParityProof: Bool,
+        stdxParityProof: Bool
+    ) {
+        this.acceptedConnectionLimit = acceptedConnectionLimit
+        this.tlsEnabled = tlsEnabled
+        this.shutdownStopProof = shutdownStopProof
+        this.keepAliveSoakProof = keepAliveSoakProof
+        this.streamFileParityProof = streamFileParityProof
+        this.stdxParityProof = stdxParityProof
+    }
+}
+
+public struct SocketServerEngineShellProductionCandidateGate {
+    public let productionCandidate: Bool
+    public let status: String
+    public let defaultFlipDecision: String
+    public let requiredProofs: Array<String>
+    public let missingProofs: Array<String>
+    public let blockers: Array<String>
+    public let gaps: Array<String>
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        productionCandidate: Bool,
+        status: String,
+        defaultFlipDecision: String,
+        requiredProofs: Array<String>,
+        missingProofs: Array<String>,
+        blockers: Array<String>,
+        gaps: Array<String>,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.productionCandidate = productionCandidate
+        this.status = status
+        this.defaultFlipDecision = defaultFlipDecision
+        this.requiredProofs = requiredProofs
+        this.missingProofs = missingProofs
+        this.blockers = blockers
+        this.gaps = gaps
+        this.nonClaims = nonClaims
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public struct SocketServerEngineShellDefaultFlipReadinessEvidence {
+    public let productionCandidateGate: SocketServerEngineShellProductionCandidateGate
+    public let operatorAcceptanceProof: Bool
+    public let releaseGuardProof: Bool
+    public let rollbackPlanProof: Bool
+    public let publicDocsProof: Bool
+
+    public init(
+        productionCandidateGate: SocketServerEngineShellProductionCandidateGate,
+        operatorAcceptanceProof: Bool,
+        releaseGuardProof: Bool,
+        rollbackPlanProof: Bool,
+        publicDocsProof: Bool
+    ) {
+        this.productionCandidateGate = productionCandidateGate
+        this.operatorAcceptanceProof = operatorAcceptanceProof
+        this.releaseGuardProof = releaseGuardProof
+        this.rollbackPlanProof = rollbackPlanProof
+        this.publicDocsProof = publicDocsProof
+    }
+}
+
+public struct SocketServerEngineShellDefaultFlipReadinessGate {
+    public let defaultFlipReady: Bool
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let missingProofs: Array<String>
+    public let blockers: Array<String>
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        defaultFlipReady: Bool,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        missingProofs: Array<String>,
+        blockers: Array<String>,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.defaultFlipReady = defaultFlipReady
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs
+        this.missingProofs = missingProofs
+        this.blockers = blockers
+        this.nonClaims = nonClaims
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class SocketServerEngineShellH1DefaultReplacementPreflightEvidence {
+    public let preflightId: String
+    public let productionCandidateGate: SocketServerEngineShellProductionCandidateGate
+    public let defaultFlipReadinessGate: SocketServerEngineShellDefaultFlipReadinessGate
+    public let providerReadinessGate: ServerJinguiTlsProviderReadinessGate
+    public let stdxClaimBoundaryProof: Bool
+    public let defaultEngineConfigUnchangedProof: Bool
+    public let hostedDependencyProjectionProof: Bool
+    public let separateChangePacketProof: Bool
+    public let actualDefaultFlipRequested: Bool
+    public let defaultEngineConfigMutationRequested: Bool
+    public let runtimeDefaultPathMutationRequested: Bool
+    public let stdxRemovalRequested: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        preflightId: String,
+        productionCandidateGate: SocketServerEngineShellProductionCandidateGate,
+        defaultFlipReadinessGate: SocketServerEngineShellDefaultFlipReadinessGate,
+        providerReadinessGate: ServerJinguiTlsProviderReadinessGate,
+        stdxClaimBoundaryProof: Bool,
+        defaultEngineConfigUnchangedProof: Bool,
+        hostedDependencyProjectionProof: Bool,
+        separateChangePacketProof: Bool,
+        actualDefaultFlipRequested: Bool,
+        defaultEngineConfigMutationRequested: Bool,
+        runtimeDefaultPathMutationRequested: Bool,
+        stdxRemovalRequested: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.preflightId = preflightId
+        this.productionCandidateGate = productionCandidateGate
+        this.defaultFlipReadinessGate = defaultFlipReadinessGate
+        this.providerReadinessGate = providerReadinessGate
+        this.stdxClaimBoundaryProof = stdxClaimBoundaryProof
+        this.defaultEngineConfigUnchangedProof =
+            defaultEngineConfigUnchangedProof
+        this.hostedDependencyProjectionProof =
+            hostedDependencyProjectionProof
+        this.separateChangePacketProof = separateChangePacketProof
+        this.actualDefaultFlipRequested = actualDefaultFlipRequested
+        this.defaultEngineConfigMutationRequested =
+            defaultEngineConfigMutationRequested
+        this.runtimeDefaultPathMutationRequested =
+            runtimeDefaultPathMutationRequested
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class SocketServerEngineShellH1DefaultReplacementPreflightGate {
+    public let h1DefaultReplacementPreflightAccepted: Bool
+    public let preflightId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let defaultFlipAllowed: Bool
+    public let defaultEngineConfigMutationAllowed: Bool
+    public let runtimeDefaultPathMutationAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        h1DefaultReplacementPreflightAccepted: Bool,
+        preflightId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        defaultFlipAllowed: Bool,
+        defaultEngineConfigMutationAllowed: Bool,
+        runtimeDefaultPathMutationAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.h1DefaultReplacementPreflightAccepted =
+            h1DefaultReplacementPreflightAccepted
+        this.preflightId = preflightId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.defaultFlipAllowed = defaultFlipAllowed
+        this.defaultEngineConfigMutationAllowed =
+            defaultEngineConfigMutationAllowed
+        this.runtimeDefaultPathMutationAllowed =
+            runtimeDefaultPathMutationAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class SocketServerEngineShellH1DefaultEngineControlledSwitchEvidence {
+    public let switchId: String
+    public let preflightGate: SocketServerEngineShellH1DefaultReplacementPreflightGate
+    public let candidateEngine: String
+    public let fallbackEngine: String
+    public let configHint: String
+    public let rollbackPlanProof: Bool
+    public let operatorApprovalProof: Bool
+    public let releaseGuardProof: Bool
+    public let startupObservationProof: Bool
+    public let appConstructorDefaultUnchangedProof: Bool
+    public let actualDefaultEngineFlipRequested: Bool
+    public let appConstructorDefaultMutationRequested: Bool
+    public let defaultEngineConfigMutationRequested: Bool
+    public let runtimeDefaultPathMutationRequested: Bool
+    public let stdxRemovalRequested: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        switchId: String,
+        preflightGate: SocketServerEngineShellH1DefaultReplacementPreflightGate,
+        candidateEngine: String,
+        fallbackEngine: String,
+        configHint: String,
+        rollbackPlanProof: Bool,
+        operatorApprovalProof: Bool,
+        releaseGuardProof: Bool,
+        startupObservationProof: Bool,
+        appConstructorDefaultUnchangedProof: Bool,
+        actualDefaultEngineFlipRequested: Bool,
+        appConstructorDefaultMutationRequested: Bool,
+        defaultEngineConfigMutationRequested: Bool,
+        runtimeDefaultPathMutationRequested: Bool,
+        stdxRemovalRequested: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.switchId = switchId
+        this.preflightGate = preflightGate
+        this.candidateEngine = candidateEngine
+        this.fallbackEngine = fallbackEngine
+        this.configHint = configHint
+        this.rollbackPlanProof = rollbackPlanProof
+        this.operatorApprovalProof = operatorApprovalProof
+        this.releaseGuardProof = releaseGuardProof
+        this.startupObservationProof = startupObservationProof
+        this.appConstructorDefaultUnchangedProof =
+            appConstructorDefaultUnchangedProof
+        this.actualDefaultEngineFlipRequested =
+            actualDefaultEngineFlipRequested
+        this.appConstructorDefaultMutationRequested =
+            appConstructorDefaultMutationRequested
+        this.defaultEngineConfigMutationRequested =
+            defaultEngineConfigMutationRequested
+        this.runtimeDefaultPathMutationRequested =
+            runtimeDefaultPathMutationRequested
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class SocketServerEngineShellH1DefaultEngineControlledSwitchGate {
+    public let controlledSwitchAccepted: Bool
+    public let switchId: String
+    public let candidateEngine: String
+    public let fallbackEngine: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let switchPlanReady: Bool
+    public let actualDefaultEngineFlipAllowed: Bool
+    public let appConstructorDefaultMutationAllowed: Bool
+    public let defaultEngineConfigMutationAllowed: Bool
+    public let runtimeDefaultPathMutationAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        controlledSwitchAccepted: Bool,
+        switchId: String,
+        candidateEngine: String,
+        fallbackEngine: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        switchPlanReady: Bool,
+        actualDefaultEngineFlipAllowed: Bool,
+        appConstructorDefaultMutationAllowed: Bool,
+        defaultEngineConfigMutationAllowed: Bool,
+        runtimeDefaultPathMutationAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.controlledSwitchAccepted = controlledSwitchAccepted
+        this.switchId = switchId
+        this.candidateEngine = candidateEngine
+        this.fallbackEngine = fallbackEngine
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.switchPlanReady = switchPlanReady
+        this.actualDefaultEngineFlipAllowed = actualDefaultEngineFlipAllowed
+        this.appConstructorDefaultMutationAllowed =
+            appConstructorDefaultMutationAllowed
+        this.defaultEngineConfigMutationAllowed =
+            defaultEngineConfigMutationAllowed
+        this.runtimeDefaultPathMutationAllowed =
+            runtimeDefaultPathMutationAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class SocketServerEngineShellH1DefaultMutationReleaseGuardEvidence {
+    public let guardId: String
+    public let controlledSwitchGate: SocketServerEngineShellH1DefaultEngineControlledSwitchGate
+    public let releaseVersionTarget: String
+    public let publicBaselineProjection: String
+    public let releaseGuardProof: Bool
+    public let rollbackVerificationProof: Bool
+    public let publicDocsProof: Bool
+    public let migrationGuideProof: Bool
+    public let hostedDependencyProjectionProof: Bool
+    public let hostedDependencyResolutionProof: Bool
+    public let publicBaselineProjectionProof: Bool
+    public let separateDefaultMutationPacketProof: Bool
+    public let actualDefaultEngineFlipRequested: Bool
+    public let appConstructorDefaultMutationRequested: Bool
+    public let defaultEngineConfigMutationRequested: Bool
+    public let runtimeDefaultPathMutationRequested: Bool
+    public let stdxRemovalRequested: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        guardId: String,
+        controlledSwitchGate: SocketServerEngineShellH1DefaultEngineControlledSwitchGate,
+        releaseVersionTarget: String,
+        publicBaselineProjection: String,
+        releaseGuardProof: Bool,
+        rollbackVerificationProof: Bool,
+        publicDocsProof: Bool,
+        migrationGuideProof: Bool,
+        hostedDependencyProjectionProof: Bool,
+        hostedDependencyResolutionProof: Bool,
+        publicBaselineProjectionProof: Bool,
+        separateDefaultMutationPacketProof: Bool,
+        actualDefaultEngineFlipRequested: Bool,
+        appConstructorDefaultMutationRequested: Bool,
+        defaultEngineConfigMutationRequested: Bool,
+        runtimeDefaultPathMutationRequested: Bool,
+        stdxRemovalRequested: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.guardId = guardId
+        this.controlledSwitchGate = controlledSwitchGate
+        this.releaseVersionTarget = releaseVersionTarget
+        this.publicBaselineProjection = publicBaselineProjection
+        this.releaseGuardProof = releaseGuardProof
+        this.rollbackVerificationProof = rollbackVerificationProof
+        this.publicDocsProof = publicDocsProof
+        this.migrationGuideProof = migrationGuideProof
+        this.hostedDependencyProjectionProof =
+            hostedDependencyProjectionProof
+        this.hostedDependencyResolutionProof =
+            hostedDependencyResolutionProof
+        this.publicBaselineProjectionProof = publicBaselineProjectionProof
+        this.separateDefaultMutationPacketProof =
+            separateDefaultMutationPacketProof
+        this.actualDefaultEngineFlipRequested =
+            actualDefaultEngineFlipRequested
+        this.appConstructorDefaultMutationRequested =
+            appConstructorDefaultMutationRequested
+        this.defaultEngineConfigMutationRequested =
+            defaultEngineConfigMutationRequested
+        this.runtimeDefaultPathMutationRequested =
+            runtimeDefaultPathMutationRequested
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class SocketServerEngineShellH1DefaultMutationReleaseGuard {
+    public let releaseGuardAccepted: Bool
+    public let guardId: String
+    public let releaseVersionTarget: String
+    public let publicBaselineProjection: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let defaultMutationPacketReady: Bool
+    public let actualDefaultEngineFlipAllowed: Bool
+    public let appConstructorDefaultMutationAllowed: Bool
+    public let defaultEngineConfigMutationAllowed: Bool
+    public let runtimeDefaultPathMutationAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        releaseGuardAccepted: Bool,
+        guardId: String,
+        releaseVersionTarget: String,
+        publicBaselineProjection: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        defaultMutationPacketReady: Bool,
+        actualDefaultEngineFlipAllowed: Bool,
+        appConstructorDefaultMutationAllowed: Bool,
+        defaultEngineConfigMutationAllowed: Bool,
+        runtimeDefaultPathMutationAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.releaseGuardAccepted = releaseGuardAccepted
+        this.guardId = guardId
+        this.releaseVersionTarget = releaseVersionTarget
+        this.publicBaselineProjection = publicBaselineProjection
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.defaultMutationPacketReady = defaultMutationPacketReady
+        this.actualDefaultEngineFlipAllowed = actualDefaultEngineFlipAllowed
+        this.appConstructorDefaultMutationAllowed =
+            appConstructorDefaultMutationAllowed
+        this.defaultEngineConfigMutationAllowed =
+            defaultEngineConfigMutationAllowed
+        this.runtimeDefaultPathMutationAllowed =
+            runtimeDefaultPathMutationAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class SocketServerEngineShellH1CleartextDefaultCloseEvidence {
+    public let closeId: String
+    public let defaultMutationReleaseGuard:
+        SocketServerEngineShellH1DefaultMutationReleaseGuard
+    public let defaultNativeSelectionProof: Bool
+    public let stdxRollbackHintProof: Bool
+    public let tlsFallbackPreservationProof: Bool
+    public let focusedRegressionProof: Bool
+    public let publicBaselineNonMutationProof: Bool
+    public let sourceZeroStdxClaimed: Bool
+    public let stdxRemovalRequested: Bool
+    public let tlsNativeH1Claimed: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        closeId: String,
+        defaultMutationReleaseGuard:
+            SocketServerEngineShellH1DefaultMutationReleaseGuard,
+        defaultNativeSelectionProof: Bool,
+        stdxRollbackHintProof: Bool,
+        tlsFallbackPreservationProof: Bool,
+        focusedRegressionProof: Bool,
+        publicBaselineNonMutationProof: Bool,
+        sourceZeroStdxClaimed: Bool,
+        stdxRemovalRequested: Bool,
+        tlsNativeH1Claimed: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.closeId = closeId
+        this.defaultMutationReleaseGuard = defaultMutationReleaseGuard
+        this.defaultNativeSelectionProof = defaultNativeSelectionProof
+        this.stdxRollbackHintProof = stdxRollbackHintProof
+        this.tlsFallbackPreservationProof = tlsFallbackPreservationProof
+        this.focusedRegressionProof = focusedRegressionProof
+        this.publicBaselineNonMutationProof = publicBaselineNonMutationProof
+        this.sourceZeroStdxClaimed = sourceZeroStdxClaimed
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.tlsNativeH1Claimed = tlsNativeH1Claimed
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class SocketServerEngineShellH1CleartextDefaultCloseGate {
+    public let cleartextDefaultCloseAccepted: Bool
+    public let closeId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let cleartextDefaultNativeAccepted: Bool
+    public let fullH1NativeDefaultReplacementAccepted: Bool
+    public let sourceZeroStdxAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let tlsNativeH1Allowed: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        cleartextDefaultCloseAccepted: Bool,
+        closeId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        cleartextDefaultNativeAccepted: Bool,
+        fullH1NativeDefaultReplacementAccepted: Bool,
+        sourceZeroStdxAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        tlsNativeH1Allowed: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.cleartextDefaultCloseAccepted = cleartextDefaultCloseAccepted
+        this.closeId = closeId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.cleartextDefaultNativeAccepted = cleartextDefaultNativeAccepted
+        this.fullH1NativeDefaultReplacementAccepted =
+            fullH1NativeDefaultReplacementAccepted
+        this.sourceZeroStdxAllowed = sourceZeroStdxAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.tlsNativeH1Allowed = tlsNativeH1Allowed
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class SocketServerEngineShellH1TlsNativeSeamCloseGapEvidence {
+    public let closeId: String
+    public let cleartextDefaultCloseGate:
+        SocketServerEngineShellH1CleartextDefaultCloseGate
+    public let providerReadinessGate: ServerJinguiTlsProviderReadinessGate
+    public let acceptedTransportAttachPassProof: Bool
+    public let runtimeSafeHandshakeProof: Bool
+    public let liveListenAttachProof: Bool
+    public let tlsConfigSelectionProof: Bool
+    public let rollbackFallbackProof: Bool
+    public let defaultTlsNativeMutationRequested: Bool
+    public let sourceZeroStdxClaimed: Bool
+    public let stdxRemovalRequested: Bool
+    public let fullH1NativeDefaultReplacementClaimed: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        closeId: String,
+        cleartextDefaultCloseGate:
+            SocketServerEngineShellH1CleartextDefaultCloseGate,
+        providerReadinessGate: ServerJinguiTlsProviderReadinessGate,
+        acceptedTransportAttachPassProof: Bool,
+        runtimeSafeHandshakeProof: Bool,
+        liveListenAttachProof: Bool,
+        tlsConfigSelectionProof: Bool,
+        rollbackFallbackProof: Bool,
+        defaultTlsNativeMutationRequested: Bool,
+        sourceZeroStdxClaimed: Bool,
+        stdxRemovalRequested: Bool,
+        fullH1NativeDefaultReplacementClaimed: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.closeId = closeId
+        this.cleartextDefaultCloseGate = cleartextDefaultCloseGate
+        this.providerReadinessGate = providerReadinessGate
+        this.acceptedTransportAttachPassProof =
+            acceptedTransportAttachPassProof
+        this.runtimeSafeHandshakeProof = runtimeSafeHandshakeProof
+        this.liveListenAttachProof = liveListenAttachProof
+        this.tlsConfigSelectionProof = tlsConfigSelectionProof
+        this.rollbackFallbackProof = rollbackFallbackProof
+        this.defaultTlsNativeMutationRequested =
+            defaultTlsNativeMutationRequested
+        this.sourceZeroStdxClaimed = sourceZeroStdxClaimed
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.fullH1NativeDefaultReplacementClaimed =
+            fullH1NativeDefaultReplacementClaimed
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class SocketServerEngineShellH1TlsNativeSeamCloseGapGate {
+    public let h1TlsNativeSeamReady: Bool
+    public let closeId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let defaultTlsNativeMutationAllowed: Bool
+    public let fullH1NativeDefaultReplacementAccepted: Bool
+    public let sourceZeroStdxAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        h1TlsNativeSeamReady: Bool,
+        closeId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        defaultTlsNativeMutationAllowed: Bool,
+        fullH1NativeDefaultReplacementAccepted: Bool,
+        sourceZeroStdxAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.h1TlsNativeSeamReady = h1TlsNativeSeamReady
+        this.closeId = closeId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.defaultTlsNativeMutationAllowed = defaultTlsNativeMutationAllowed
+        this.fullH1NativeDefaultReplacementAccepted =
+            fullH1NativeDefaultReplacementAccepted
+        this.sourceZeroStdxAllowed = sourceZeroStdxAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class AppTlsDefaultMutationDryRunEvidence {
+    public let dryRunId: String
+    public let h1TlsNativeSeamGate:
+        SocketServerEngineShellH1TlsNativeSeamCloseGapGate
+    public let tlsConfigNativeSelectionDryRunProof: Bool
+    public let stdxRollbackHintProof: Bool
+    public let startupObservationProof: Bool
+    public let focusedRegressionProof: Bool
+    public let publicBaselineNonMutationProof: Bool
+    public let actualAppTlsDefaultMutationRequested: Bool
+    public let sourceZeroStdxClaimed: Bool
+    public let stdxRemovalRequested: Bool
+    public let fullH1NativeDefaultReplacementClaimed: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        dryRunId: String,
+        h1TlsNativeSeamGate:
+            SocketServerEngineShellH1TlsNativeSeamCloseGapGate,
+        tlsConfigNativeSelectionDryRunProof: Bool,
+        stdxRollbackHintProof: Bool,
+        startupObservationProof: Bool,
+        focusedRegressionProof: Bool,
+        publicBaselineNonMutationProof: Bool,
+        actualAppTlsDefaultMutationRequested: Bool,
+        sourceZeroStdxClaimed: Bool,
+        stdxRemovalRequested: Bool,
+        fullH1NativeDefaultReplacementClaimed: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.dryRunId = dryRunId
+        this.h1TlsNativeSeamGate = h1TlsNativeSeamGate
+        this.tlsConfigNativeSelectionDryRunProof =
+            tlsConfigNativeSelectionDryRunProof
+        this.stdxRollbackHintProof = stdxRollbackHintProof
+        this.startupObservationProof = startupObservationProof
+        this.focusedRegressionProof = focusedRegressionProof
+        this.publicBaselineNonMutationProof = publicBaselineNonMutationProof
+        this.actualAppTlsDefaultMutationRequested =
+            actualAppTlsDefaultMutationRequested
+        this.sourceZeroStdxClaimed = sourceZeroStdxClaimed
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.fullH1NativeDefaultReplacementClaimed =
+            fullH1NativeDefaultReplacementClaimed
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class AppTlsDefaultMutationDryRunGate {
+    public let dryRunAccepted: Bool
+    public let dryRunId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let appTlsDefaultMutationDryRunAccepted: Bool
+    public let actualAppTlsDefaultMutationAllowed: Bool
+    public let sourceZeroStdxAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let fullH1NativeDefaultReplacementAccepted: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        dryRunAccepted: Bool,
+        dryRunId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        appTlsDefaultMutationDryRunAccepted: Bool,
+        actualAppTlsDefaultMutationAllowed: Bool,
+        sourceZeroStdxAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        fullH1NativeDefaultReplacementAccepted: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.dryRunAccepted = dryRunAccepted
+        this.dryRunId = dryRunId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.appTlsDefaultMutationDryRunAccepted =
+            appTlsDefaultMutationDryRunAccepted
+        this.actualAppTlsDefaultMutationAllowed =
+            actualAppTlsDefaultMutationAllowed
+        this.sourceZeroStdxAllowed = sourceZeroStdxAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.fullH1NativeDefaultReplacementAccepted =
+            fullH1NativeDefaultReplacementAccepted
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class AppTlsDefaultMutationApplyGateEvidence {
+    public let applyId: String
+    public let dryRunGate: AppTlsDefaultMutationDryRunGate
+    public let nativeSocketTlsListenSupportProof: Bool
+    public let acceptedTransportLiveIngressProof: Bool
+    public let appPolicyMutationPlanProof: Bool
+    public let rollbackVerificationProof: Bool
+    public let focusedRegressionProof: Bool
+    public let actualAppTlsDefaultMutationRequested: Bool
+    public let nativeTlsLiveIngressImplementationRequested: Bool
+    public let sourceZeroStdxClaimed: Bool
+    public let stdxRemovalRequested: Bool
+    public let fullH1NativeDefaultReplacementClaimed: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        applyId: String,
+        dryRunGate: AppTlsDefaultMutationDryRunGate,
+        nativeSocketTlsListenSupportProof: Bool,
+        acceptedTransportLiveIngressProof: Bool,
+        appPolicyMutationPlanProof: Bool,
+        rollbackVerificationProof: Bool,
+        focusedRegressionProof: Bool,
+        actualAppTlsDefaultMutationRequested: Bool,
+        nativeTlsLiveIngressImplementationRequested: Bool,
+        sourceZeroStdxClaimed: Bool,
+        stdxRemovalRequested: Bool,
+        fullH1NativeDefaultReplacementClaimed: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.applyId = applyId
+        this.dryRunGate = dryRunGate
+        this.nativeSocketTlsListenSupportProof =
+            nativeSocketTlsListenSupportProof
+        this.acceptedTransportLiveIngressProof =
+            acceptedTransportLiveIngressProof
+        this.appPolicyMutationPlanProof = appPolicyMutationPlanProof
+        this.rollbackVerificationProof = rollbackVerificationProof
+        this.focusedRegressionProof = focusedRegressionProof
+        this.actualAppTlsDefaultMutationRequested =
+            actualAppTlsDefaultMutationRequested
+        this.nativeTlsLiveIngressImplementationRequested =
+            nativeTlsLiveIngressImplementationRequested
+        this.sourceZeroStdxClaimed = sourceZeroStdxClaimed
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.fullH1NativeDefaultReplacementClaimed =
+            fullH1NativeDefaultReplacementClaimed
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class AppTlsDefaultMutationApplyGate {
+    public let applyGateAccepted: Bool
+    public let applyId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let nativeSocketTlsListenSupportReady: Bool
+    public let acceptedTransportLiveIngressReady: Bool
+    public let appPolicyMutationPlanReady: Bool
+    public let actualAppTlsDefaultMutationAllowed: Bool
+    public let nativeTlsLiveIngressImplementationAllowed: Bool
+    public let sourceZeroStdxAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let fullH1NativeDefaultReplacementAccepted: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        applyGateAccepted: Bool,
+        applyId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        nativeSocketTlsListenSupportReady: Bool,
+        acceptedTransportLiveIngressReady: Bool,
+        appPolicyMutationPlanReady: Bool,
+        actualAppTlsDefaultMutationAllowed: Bool,
+        nativeTlsLiveIngressImplementationAllowed: Bool,
+        sourceZeroStdxAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        fullH1NativeDefaultReplacementAccepted: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.applyGateAccepted = applyGateAccepted
+        this.applyId = applyId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.nativeSocketTlsListenSupportReady =
+            nativeSocketTlsListenSupportReady
+        this.acceptedTransportLiveIngressReady =
+            acceptedTransportLiveIngressReady
+        this.appPolicyMutationPlanReady = appPolicyMutationPlanReady
+        this.actualAppTlsDefaultMutationAllowed =
+            actualAppTlsDefaultMutationAllowed
+        this.nativeTlsLiveIngressImplementationAllowed =
+            nativeTlsLiveIngressImplementationAllowed
+        this.sourceZeroStdxAllowed = sourceZeroStdxAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.fullH1NativeDefaultReplacementAccepted =
+            fullH1NativeDefaultReplacementAccepted
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class AppTlsLiveIngressConsumptionEvidence {
+    public let consumptionId: String
+    public let applyGate: AppTlsDefaultMutationApplyGate
+    public let nativeTlsLiveIngressFirstCutReceiptProof: Bool
+    public let acceptedTransportH2HeadersPlusDataProof: Bool
+    public let staleNativeIngressBlockerRebasedProof: Bool
+    public let appDefaultMutationPolicySeparateProof: Bool
+    public let rollbackVerificationProof: Bool
+    public let focusedRegressionProof: Bool
+    public let actualAppTlsDefaultMutationRequested: Bool
+    public let sourceZeroStdxClaimed: Bool
+    public let stdxRemovalRequested: Bool
+    public let fullH1NativeDefaultReplacementClaimed: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        consumptionId: String,
+        applyGate: AppTlsDefaultMutationApplyGate,
+        nativeTlsLiveIngressFirstCutReceiptProof: Bool,
+        acceptedTransportH2HeadersPlusDataProof: Bool,
+        staleNativeIngressBlockerRebasedProof: Bool,
+        appDefaultMutationPolicySeparateProof: Bool,
+        rollbackVerificationProof: Bool,
+        focusedRegressionProof: Bool,
+        actualAppTlsDefaultMutationRequested: Bool,
+        sourceZeroStdxClaimed: Bool,
+        stdxRemovalRequested: Bool,
+        fullH1NativeDefaultReplacementClaimed: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.consumptionId = consumptionId
+        this.applyGate = applyGate
+        this.nativeTlsLiveIngressFirstCutReceiptProof =
+            nativeTlsLiveIngressFirstCutReceiptProof
+        this.acceptedTransportH2HeadersPlusDataProof =
+            acceptedTransportH2HeadersPlusDataProof
+        this.staleNativeIngressBlockerRebasedProof =
+            staleNativeIngressBlockerRebasedProof
+        this.appDefaultMutationPolicySeparateProof =
+            appDefaultMutationPolicySeparateProof
+        this.rollbackVerificationProof = rollbackVerificationProof
+        this.focusedRegressionProof = focusedRegressionProof
+        this.actualAppTlsDefaultMutationRequested =
+            actualAppTlsDefaultMutationRequested
+        this.sourceZeroStdxClaimed = sourceZeroStdxClaimed
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.fullH1NativeDefaultReplacementClaimed =
+            fullH1NativeDefaultReplacementClaimed
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class AppTlsLiveIngressConsumptionGate {
+    public let consumptionGateAccepted: Bool
+    public let consumptionId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let nativeTlsLiveIngressFirstCutConsumed: Bool
+    public let acceptedTransportH2HeadersPlusDataReady: Bool
+    public let staleNativeIngressBlockerRebased: Bool
+    public let actualAppTlsDefaultMutationAllowed: Bool
+    public let sourceZeroStdxAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let fullH1NativeDefaultReplacementAccepted: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        consumptionGateAccepted: Bool,
+        consumptionId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        nativeTlsLiveIngressFirstCutConsumed: Bool,
+        acceptedTransportH2HeadersPlusDataReady: Bool,
+        staleNativeIngressBlockerRebased: Bool,
+        actualAppTlsDefaultMutationAllowed: Bool,
+        sourceZeroStdxAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        fullH1NativeDefaultReplacementAccepted: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.consumptionGateAccepted = consumptionGateAccepted
+        this.consumptionId = consumptionId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.nativeTlsLiveIngressFirstCutConsumed =
+            nativeTlsLiveIngressFirstCutConsumed
+        this.acceptedTransportH2HeadersPlusDataReady =
+            acceptedTransportH2HeadersPlusDataReady
+        this.staleNativeIngressBlockerRebased =
+            staleNativeIngressBlockerRebased
+        this.actualAppTlsDefaultMutationAllowed =
+            actualAppTlsDefaultMutationAllowed
+        this.sourceZeroStdxAllowed = sourceZeroStdxAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.fullH1NativeDefaultReplacementAccepted =
+            fullH1NativeDefaultReplacementAccepted
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class AppTlsDefaultSelectionMutationEvidence {
+    public let mutationId: String
+    public let consumptionGate: AppTlsLiveIngressConsumptionGate
+    public let tlsConfigDefaultNativeSelectionProof: Bool
+    public let explicitStdxRollbackSelectionProof: Bool
+    public let startupObservationProof: Bool
+    public let focusedRegressionProof: Bool
+    public let publicBaselineNonMutationProof: Bool
+    public let sourceZeroStdxClaimed: Bool
+    public let stdxRemovalRequested: Bool
+    public let fullH1NativeDefaultReplacementClaimed: Bool
+    public let h2RuntimeClosureClaimed: Bool
+    public let browserGradeTlsH2CompatibilityClaimed: Bool
+    public let publicReleaseOrHostedPublicationClaimed: Bool
+
+    public init(
+        mutationId: String,
+        consumptionGate: AppTlsLiveIngressConsumptionGate,
+        tlsConfigDefaultNativeSelectionProof: Bool,
+        explicitStdxRollbackSelectionProof: Bool,
+        startupObservationProof: Bool,
+        focusedRegressionProof: Bool,
+        publicBaselineNonMutationProof: Bool,
+        sourceZeroStdxClaimed: Bool,
+        stdxRemovalRequested: Bool,
+        fullH1NativeDefaultReplacementClaimed: Bool,
+        h2RuntimeClosureClaimed: Bool,
+        browserGradeTlsH2CompatibilityClaimed: Bool,
+        publicReleaseOrHostedPublicationClaimed: Bool
+    ) {
+        this.mutationId = mutationId
+        this.consumptionGate = consumptionGate
+        this.tlsConfigDefaultNativeSelectionProof =
+            tlsConfigDefaultNativeSelectionProof
+        this.explicitStdxRollbackSelectionProof =
+            explicitStdxRollbackSelectionProof
+        this.startupObservationProof = startupObservationProof
+        this.focusedRegressionProof = focusedRegressionProof
+        this.publicBaselineNonMutationProof = publicBaselineNonMutationProof
+        this.sourceZeroStdxClaimed = sourceZeroStdxClaimed
+        this.stdxRemovalRequested = stdxRemovalRequested
+        this.fullH1NativeDefaultReplacementClaimed =
+            fullH1NativeDefaultReplacementClaimed
+        this.h2RuntimeClosureClaimed = h2RuntimeClosureClaimed
+        this.browserGradeTlsH2CompatibilityClaimed =
+            browserGradeTlsH2CompatibilityClaimed
+        this.publicReleaseOrHostedPublicationClaimed =
+            publicReleaseOrHostedPublicationClaimed
+    }
+}
+
+public class AppTlsDefaultSelectionMutationGate {
+    public let mutationAccepted: Bool
+    public let mutationId: String
+    public let status: String
+    public let decision: String
+    public let requiredProofs: Array<String>
+    public let blockers: Array<String>
+    public let appTlsDefaultSelectionMutated: Bool
+    public let tlsConfigDefaultNativeSelected: Bool
+    public let explicitStdxRollbackPreserved: Bool
+    public let sourceZeroStdxAllowed: Bool
+    public let stdxRemovalAllowed: Bool
+    public let fullH1NativeDefaultReplacementAccepted: Bool
+    public let h2RuntimeClosureAllowed: Bool
+    public let browserGradeTlsH2CompatibilityAllowed: Bool
+    public let publicReleaseOrHostedPublicationAllowed: Bool
+    public let nonClaims: Array<String>
+    public let nextAction: String
+    public let quicReuseHook: String
+
+    public init(
+        mutationAccepted: Bool,
+        mutationId: String,
+        status: String,
+        decision: String,
+        requiredProofs: Array<String>,
+        blockers: Array<String>,
+        appTlsDefaultSelectionMutated: Bool,
+        tlsConfigDefaultNativeSelected: Bool,
+        explicitStdxRollbackPreserved: Bool,
+        sourceZeroStdxAllowed: Bool,
+        stdxRemovalAllowed: Bool,
+        fullH1NativeDefaultReplacementAccepted: Bool,
+        h2RuntimeClosureAllowed: Bool,
+        browserGradeTlsH2CompatibilityAllowed: Bool,
+        publicReleaseOrHostedPublicationAllowed: Bool,
+        nonClaims: Array<String>,
+        nextAction: String,
+        quicReuseHook: String
+    ) {
+        this.mutationAccepted = mutationAccepted
+        this.mutationId = mutationId
+        this.status = status
+        this.decision = decision
+        this.requiredProofs = requiredProofs.clone()
+        this.blockers = blockers.clone()
+        this.appTlsDefaultSelectionMutated =
+            appTlsDefaultSelectionMutated
+        this.tlsConfigDefaultNativeSelected =
+            tlsConfigDefaultNativeSelected
+        this.explicitStdxRollbackPreserved =
+            explicitStdxRollbackPreserved
+        this.sourceZeroStdxAllowed = sourceZeroStdxAllowed
+        this.stdxRemovalAllowed = stdxRemovalAllowed
+        this.fullH1NativeDefaultReplacementAccepted =
+            fullH1NativeDefaultReplacementAccepted
+        this.h2RuntimeClosureAllowed = h2RuntimeClosureAllowed
+        this.browserGradeTlsH2CompatibilityAllowed =
+            browserGradeTlsH2CompatibilityAllowed
+        this.publicReleaseOrHostedPublicationAllowed =
+            publicReleaseOrHostedPublicationAllowed
+        this.nonClaims = nonClaims.clone()
+        this.nextAction = nextAction
+        this.quicReuseHook = quicReuseHook
+    }
+}
+
+public class SocketServerEngineShell <:
+    ServerEngine & ServerEngineTransportTouchpointOverride &
+    ServerRuntimeObservabilityProvider & ServerEngineStopAcceptingProvider {
+    let _runtimeControl = SocketServerEngineShellRuntimeControl()
+    let _selectionLabel: String
+    let _tlsAcceptedSessionReadyHook: ?ServerJinguiAcceptedTransportAttachedSessionReadyHook
+    let _nativeTlsH2RuntimeHook: ?ServerNativeTlsH2RuntimeHook
+    let _acceptedConnectionShutdownDrainHook:
+        ?ServerAcceptedConnectionShutdownDrainHook
+
+    public init(
+        selectionLabel!: String = "manual-opt-in",
+        tlsAcceptedSessionReadyHook!:
+            ?ServerJinguiAcceptedTransportAttachedSessionReadyHook = None,
+        nativeTlsH2RuntimeHook!: ?ServerNativeTlsH2RuntimeHook = None,
+        acceptedConnectionShutdownDrainHook!:
+            ?ServerAcceptedConnectionShutdownDrainHook = None
+    ) {
+        _selectionLabel = selectionLabel
+        _tlsAcceptedSessionReadyHook = tlsAcceptedSessionReadyHook
+        _nativeTlsH2RuntimeHook = nativeTlsH2RuntimeHook
+        _acceptedConnectionShutdownDrainHook =
+            acceptedConnectionShutdownDrainHook
+    }
+
+    public func productionCandidateGate(
+        evidence: SocketServerEngineShellProductionCandidateEvidence
+    ): SocketServerEngineShellProductionCandidateGate {
+        buildSocketServerEngineShellProductionCandidateGate(evidence)
+    }
+
+    public func defaultFlipReadinessGate(
+        evidence: SocketServerEngineShellDefaultFlipReadinessEvidence
+    ): SocketServerEngineShellDefaultFlipReadinessGate {
+        buildSocketServerEngineShellDefaultFlipReadinessGate(evidence)
+    }
+
+    public func productionCandidateGateWithTlsProviderReadiness(
+        evidence: SocketServerEngineShellProductionCandidateEvidence,
+        providerReadinessGate: ServerJinguiTlsProviderReadinessGate
+    ): SocketServerEngineShellProductionCandidateGate {
+        buildSocketServerEngineShellProductionCandidateGateWithTlsProviderReadiness(
+            evidence,
+            providerReadinessGate
+        )
+    }
+
+    public func h1DefaultReplacementPreflightGate(
+        evidence: SocketServerEngineShellH1DefaultReplacementPreflightEvidence
+    ): SocketServerEngineShellH1DefaultReplacementPreflightGate {
+        buildSocketServerEngineShellH1DefaultReplacementPreflightGate(evidence)
+    }
+
+    public func h1DefaultEngineControlledSwitchGate(
+        evidence: SocketServerEngineShellH1DefaultEngineControlledSwitchEvidence
+    ): SocketServerEngineShellH1DefaultEngineControlledSwitchGate {
+        buildSocketServerEngineShellH1DefaultEngineControlledSwitchGate(evidence)
+    }
+
+    public func h1DefaultMutationReleaseGuard(
+        evidence: SocketServerEngineShellH1DefaultMutationReleaseGuardEvidence
+    ): SocketServerEngineShellH1DefaultMutationReleaseGuard {
+        buildSocketServerEngineShellH1DefaultMutationReleaseGuard(evidence)
+    }
+
+    public func h1CleartextDefaultCloseGate(
+        evidence: SocketServerEngineShellH1CleartextDefaultCloseEvidence
+    ): SocketServerEngineShellH1CleartextDefaultCloseGate {
+        buildSocketServerEngineShellH1CleartextDefaultCloseGate(evidence)
+    }
+
+    public func h1TlsNativeSeamCloseGapGate(
+        evidence: SocketServerEngineShellH1TlsNativeSeamCloseGapEvidence
+    ): SocketServerEngineShellH1TlsNativeSeamCloseGapGate {
+        buildSocketServerEngineShellH1TlsNativeSeamCloseGapGate(evidence)
+    }
+
+    public func appTlsDefaultMutationDryRunGate(
+        evidence: AppTlsDefaultMutationDryRunEvidence
+    ): AppTlsDefaultMutationDryRunGate {
+        buildAppTlsDefaultMutationDryRunGate(evidence)
+    }
+
+    public func appTlsDefaultMutationApplyGate(
+        evidence: AppTlsDefaultMutationApplyGateEvidence
+    ): AppTlsDefaultMutationApplyGate {
+        buildAppTlsDefaultMutationApplyGate(evidence)
+    }
+
+    public func appTlsLiveIngressConsumptionGate(
+        evidence: AppTlsLiveIngressConsumptionEvidence
+    ): AppTlsLiveIngressConsumptionGate {
+        buildAppTlsLiveIngressConsumptionGate(evidence)
+    }
+
+    public func appTlsDefaultSelectionMutationGate(
+        evidence: AppTlsDefaultSelectionMutationEvidence
+    ): AppTlsDefaultSelectionMutationGate {
+        buildAppTlsDefaultSelectionMutationGate(evidence)
+    }
 
     public override func overrideTransportTouchpoint(
         addr: String,
@@ -3842,13 +3590,46 @@ public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouc
         let _ = addr
         let _ = port
         let _ = tlsEnabled
+        let defaultSelected =
+            _selectionLabel == "default-cleartext" ||
+            _selectionLabel == "default-tls"
+        let tlsDefaultSelected = _selectionLabel == "default-tls"
+        let tlsOptInSelected = _selectionLabel == "config-opt-in-tls"
         buildServerEngineOverrideTouchpoint(
             baseTouchpoint,
             "ignite-socket-server-shell",
-            "opt_in_engine_shell_selected",
-            "opt-in-engine-shell",
-            "experimental",
-            "cleartext_h1_first_runnable"
+            if (tlsDefaultSelected) {
+                "native_h1_tls_default_selected"
+            } else if (tlsOptInSelected) {
+                "native_h1_tls_opt_in_selected"
+            } else if (defaultSelected) {
+                "native_h1_default_selected"
+            } else {
+                "opt_in_engine_shell_selected"
+            },
+            if (tlsDefaultSelected) {
+                "native-h1-tls-default"
+            } else if (tlsOptInSelected) {
+                "native-h1-tls-opt-in"
+            } else if (defaultSelected) {
+                "native-h1-default"
+            } else {
+                "opt-in-engine-shell"
+            },
+            if (defaultSelected) {
+                "default"
+            } else {
+                "experimental"
+            },
+            if (tlsDefaultSelected) {
+                "tls_h1_default_native"
+            } else if (tlsOptInSelected) {
+                "tls_h1_experimental_opt_in"
+            } else if (defaultSelected) {
+                "cleartext_h1_default_native"
+            } else {
+                "cleartext_h1_first_runnable"
+            }
         )
     }
 
@@ -3857,10 +3638,1436 @@ public class SocketServerEngineShell <: ServerEngine & ServerEngineTransportTouc
         app: App,
         onReady: ?((ServerEngineReadySignal) -> Unit)
     ): Unit {
-        runSocketServerEngineShellListen(option, app, onReady)
+        runSocketServerEngineShellListen(
+            option,
+            app,
+            onReady,
+            _runtimeControl,
+            socketServerEngineShellAcceptedConnectionLimit(_selectionLabel),
+            tlsAcceptedSessionReadyHook: _tlsAcceptedSessionReadyHook,
+            nativeTlsH2RuntimeHook: _nativeTlsH2RuntimeHook
+        )
     }
 
-    public override func shutdown(): Unit {}
+    public override func runtimeCounterSnapshot(): ServerRuntimeCounterSnapshot {
+        _runtimeControl.runtimeCounterSnapshot()
+    }
+
+    public override func stopAccepting(): Unit {
+        _runtimeControl.requestStopAccepting(
+            deferAcceptedConnectionShutdown: true
+        )
+    }
+
+    public override func shutdown(): Unit {
+        stopAccepting()
+        try {
+            if (let Some(drain) <- _acceptedConnectionShutdownDrainHook) {
+                drain()
+            } else {
+                let _ = _runtimeControl.awaitInFlightRequestsSettled(
+                    timeout: Duration.second * 5
+                )
+            }
+        } finally {
+            _runtimeControl.requestAcceptedConnectionShutdown()
+        }
+    }
+}
+
+public func buildSocketServerEngineShellProductionCandidateGate(
+    evidence: SocketServerEngineShellProductionCandidateEvidence
+): SocketServerEngineShellProductionCandidateGate {
+    let requiredProofs = socketServerEngineShellProductionCandidateRequiredProofs()
+    let missingProofs =
+        socketServerEngineShellProductionCandidateMissingProofs(evidence)
+    let blockers =
+        socketServerEngineShellProductionCandidateBlockers(evidence, missingProofs)
+    let candidate = missingProofs.size == 0 && blockers.size == 0
+
+    SocketServerEngineShellProductionCandidateGate(
+        candidate,
+        if (candidate) {
+            "production-candidate-gate-ready"
+        } else {
+            "blocked-production-candidate-gap"
+        },
+        if (candidate) {
+            "defer-default-flip-to-release-gate"
+        } else {
+            "blocked-before-default-flip"
+        },
+        requiredProofs,
+        missingProofs,
+        blockers,
+        socketServerEngineShellProductionCandidateGaps(missingProofs, blockers),
+        [
+            "NO_DEFAULT_FLIP",
+            "NO_STDX_REMOVAL_CLAIM",
+            "NO_TLS_CLAIM",
+            "NO_H2_RUNTIME_CLAIM",
+        ],
+        if (candidate) {
+            "open one release/default-flip gate packet only after broader parity and operator acceptance"
+        } else {
+            "collect missing H1 shell lifetime, shutdown, soak, parity, or TLS-provider proof before release gate"
+        },
+        "long-lived connection, shutdown, soak, and parity checklist can be reused by QUIC"
+    )
+}
+
+public func buildSocketServerEngineShellDefaultFlipReadinessGate(
+    evidence: SocketServerEngineShellDefaultFlipReadinessEvidence
+): SocketServerEngineShellDefaultFlipReadinessGate {
+    let requiredProofs = socketServerEngineShellDefaultFlipRequiredProofs()
+    let missingProofs =
+        socketServerEngineShellDefaultFlipMissingProofs(evidence)
+    let blockers =
+        socketServerEngineShellDefaultFlipBlockers(evidence, missingProofs)
+    let ready = missingProofs.size == 0 && blockers.size == 0
+
+    SocketServerEngineShellDefaultFlipReadinessGate(
+        ready,
+        if (ready) {
+            "default-flip-readiness-ready"
+        } else {
+            "blocked-default-flip-readiness-gap"
+        },
+        if (ready) {
+            "ready-for-separate-default-engine-change-packet"
+        } else {
+            "keep-stdx-default"
+        },
+        requiredProofs,
+        missingProofs,
+        blockers,
+        [
+            "NO_DEFAULT_FLIP_IN_THIS_PACKET",
+            "NO_STDX_REMOVAL_CLAIM",
+            "NO_TLS_CLAIM",
+            "NO_H2_RUNTIME_CLAIM",
+        ],
+        if (ready) {
+            "open an explicit release/default-engine-change packet; do not flip default in this proof packet"
+        } else {
+            "collect missing production-candidate, operator acceptance, release guard, rollback, or public docs proof before default flip"
+        },
+        "QUIC and future native transports should split production-candidate readiness from default-selection readiness"
+    )
+}
+
+public func buildSocketServerEngineShellProductionCandidateGateWithTlsProviderReadiness(
+    evidence: SocketServerEngineShellProductionCandidateEvidence,
+    providerReadinessGate: ServerJinguiTlsProviderReadinessGate
+): SocketServerEngineShellProductionCandidateGate {
+    let requiredProofs = socketServerEngineShellProductionCandidateRequiredProofs()
+    let missingProofs =
+        socketServerEngineShellProductionCandidateMissingProofs(evidence)
+    let blockers =
+        socketServerEngineShellProductionCandidateBlockersWithTlsProviderReadiness(
+            evidence,
+            missingProofs,
+            providerReadinessGate
+        )
+    let candidate = missingProofs.size == 0 && blockers.size == 0
+
+    SocketServerEngineShellProductionCandidateGate(
+        candidate,
+        if (candidate) {
+            "production-candidate-gate-ready"
+        } else {
+            "blocked-production-candidate-gap"
+        },
+        if (candidate) {
+            "defer-default-flip-to-release-gate"
+        } else {
+            "blocked-before-default-flip"
+        },
+        requiredProofs,
+        missingProofs,
+        blockers,
+        socketServerEngineShellProductionCandidateGapsWithTlsProviderReadiness(
+            missingProofs,
+            blockers
+        ),
+        [
+            "NO_DEFAULT_FLIP",
+            "NO_STDX_REMOVAL_CLAIM",
+            "NO_TLS_RUNTIME_DEFAULT_CLAIM",
+            "NO_H2_RUNTIME_CLAIM",
+        ],
+        if (candidate) {
+            "open one release/default-flip gate packet only after broader parity and operator acceptance"
+        } else {
+            "collect missing H1 shell proofs or SR-030 provider readiness before release gate"
+        },
+        "long-lived connection, shutdown, parity, and provider-readiness checklist can be reused by QUIC"
+    )
+}
+
+public func buildSocketServerEngineShellH1DefaultReplacementPreflightGate(
+    evidence: SocketServerEngineShellH1DefaultReplacementPreflightEvidence
+): SocketServerEngineShellH1DefaultReplacementPreflightGate {
+    let requiredProofs =
+        socketServerEngineShellH1DefaultReplacementPreflightRequiredProofs()
+    let blockers =
+        socketServerEngineShellH1DefaultReplacementPreflightBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    SocketServerEngineShellH1DefaultReplacementPreflightGate(
+        accepted,
+        evidence.preflightId,
+        if (accepted) {
+            "h1-native-default-replacement-preflight-ready"
+        } else {
+            "blocked-h1-native-default-replacement-preflight-gap"
+        },
+        if (accepted) {
+            "ready-for-separate-default-engine-change-packet"
+        } else {
+            "keep-stdx-default"
+        },
+        requiredProofs,
+        blockers,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        socketServerEngineShellH1DefaultReplacementPreflightNonClaims(),
+        if (accepted) {
+            "open one explicit default-engine change packet; do not flip default in this preflight packet"
+        } else {
+            "complete H1 production, provider, default-readiness, stdx-boundary, hosted projection, and non-mutation proofs first"
+        },
+        "QUIC can reuse this preflight shape to compose transport readiness, provider readiness, release guard, rollback, and non-mutation proof before a default-path change"
+    )
+}
+
+public func buildSocketServerEngineShellH1DefaultEngineControlledSwitchGate(
+    evidence: SocketServerEngineShellH1DefaultEngineControlledSwitchEvidence
+): SocketServerEngineShellH1DefaultEngineControlledSwitchGate {
+    let requiredProofs =
+        socketServerEngineShellH1DefaultEngineControlledSwitchRequiredProofs()
+    let blockers =
+        socketServerEngineShellH1DefaultEngineControlledSwitchBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    SocketServerEngineShellH1DefaultEngineControlledSwitchGate(
+        accepted,
+        evidence.switchId,
+        evidence.candidateEngine,
+        evidence.fallbackEngine,
+        if (accepted) {
+            "h1-default-engine-controlled-switch-ready"
+        } else {
+            "blocked-h1-default-engine-controlled-switch-gap"
+        },
+        if (accepted) {
+            "ready-for-separate-runtime-default-mutation-packet"
+        } else {
+            "keep-stdx-default"
+        },
+        requiredProofs,
+        blockers,
+        accepted,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        socketServerEngineShellH1DefaultEngineControlledSwitchNonClaims(),
+        if (accepted) {
+            "open one explicit runtime default mutation packet; do not mutate App default in this controlled switch packet"
+        } else {
+            "complete preflight, candidate, fallback, config hint, rollback, operator, release guard, startup observation, and non-mutation proofs first"
+        },
+        "QUIC can reuse this controlled switch gate before mutating a default transport or stream runtime path"
+    )
+}
+
+public func buildSocketServerEngineShellH1DefaultMutationReleaseGuard(
+    evidence: SocketServerEngineShellH1DefaultMutationReleaseGuardEvidence
+): SocketServerEngineShellH1DefaultMutationReleaseGuard {
+    let requiredProofs =
+        socketServerEngineShellH1DefaultMutationReleaseGuardRequiredProofs()
+    let blockers =
+        socketServerEngineShellH1DefaultMutationReleaseGuardBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    SocketServerEngineShellH1DefaultMutationReleaseGuard(
+        accepted,
+        evidence.guardId,
+        evidence.releaseVersionTarget,
+        evidence.publicBaselineProjection,
+        if (accepted) {
+            "h1-default-mutation-release-guard-ready"
+        } else {
+            "blocked-h1-default-mutation-release-guard-gap"
+        },
+        if (accepted) {
+            "ready-for-separate-default-mutation-packet"
+        } else {
+            "keep-stdx-default"
+        },
+        requiredProofs,
+        blockers,
+        accepted,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        socketServerEngineShellH1DefaultMutationReleaseGuardNonClaims(),
+        if (accepted) {
+            "open one explicit default-mutation packet; do not flip default in this release-guard packet"
+        } else {
+            "complete controlled switch, release, rollback, docs, hosted dependency, baseline, and separate-packet proofs first"
+        },
+        "QUIC can reuse this release guard shape before defaulting a native transport with hosted dependency and rollback pressure"
+    )
+}
+
+public func buildSocketServerEngineShellH1CleartextDefaultCloseGate(
+    evidence: SocketServerEngineShellH1CleartextDefaultCloseEvidence
+): SocketServerEngineShellH1CleartextDefaultCloseGate {
+    let requiredProofs =
+        socketServerEngineShellH1CleartextDefaultCloseRequiredProofs()
+    let blockers =
+        socketServerEngineShellH1CleartextDefaultCloseBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    SocketServerEngineShellH1CleartextDefaultCloseGate(
+        accepted,
+        evidence.closeId,
+        if (accepted) {
+            "h1-cleartext-default-close-accepted"
+        } else {
+            "blocked-h1-cleartext-default-close-gap"
+        },
+        if (accepted) {
+            "accept-ignitenext-cleartext-default-native-and-advance-with-tls-stdx-fallback"
+        } else {
+            "keep-sr010-open-before-broader-claim"
+        },
+        requiredProofs,
+        blockers,
+        accepted,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        socketServerEngineShellH1CleartextDefaultCloseNonClaims(),
+        if (accepted) {
+            "move to TLS-native H1 seam, H2 runtime closure, or native client packet; do not publish or remove stdx from this close gate"
+        } else {
+            "complete default selection, rollback, TLS fallback, focused regression, and public-baseline non-mutation proofs first"
+        },
+        "QUIC and future transports can reuse this close gate to separate default cleartext acceptance from TLS, source-zero, release, and sibling protocol claims"
+    )
+}
+
+public func buildSocketServerEngineShellH1TlsNativeSeamCloseGapGate(
+    evidence: SocketServerEngineShellH1TlsNativeSeamCloseGapEvidence
+): SocketServerEngineShellH1TlsNativeSeamCloseGapGate {
+    let requiredProofs =
+        socketServerEngineShellH1TlsNativeSeamCloseGapRequiredProofs()
+    let blockers =
+        socketServerEngineShellH1TlsNativeSeamCloseGapBlockers(evidence)
+    let ready = blockers.size == 0
+
+    SocketServerEngineShellH1TlsNativeSeamCloseGapGate(
+        ready,
+        evidence.closeId,
+        if (ready) {
+            "h1-tls-native-seam-close-gap-ready"
+        } else {
+            "blocked-h1-tls-native-seam-close-gap"
+        },
+        if (ready) {
+            "accept-h1-tls-native-seam-and-open-default-tls-mutation-packet"
+        } else {
+            "keep-h1-tls-native-seam-open-before-default-mutation"
+        },
+        requiredProofs,
+        blockers,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        socketServerEngineShellH1TlsNativeSeamCloseGapNonClaims(),
+        if (ready) {
+            "open one explicit App TLS default mutation packet; do not mutate TLS default or remove stdx in this seam gate"
+        } else {
+            "complete provider readiness, accepted-transport attach, runtime-safe handshake, live-listen attach, TLS config selection, and rollback fallback proofs first"
+        },
+        "QUIC can reuse this seam gate to separate provider readiness from default transport mutation and release claims"
+    )
+}
+
+public func buildAppTlsDefaultMutationDryRunGate(
+    evidence: AppTlsDefaultMutationDryRunEvidence
+): AppTlsDefaultMutationDryRunGate {
+    let requiredProofs =
+        appTlsDefaultMutationDryRunRequiredProofs()
+    let blockers = appTlsDefaultMutationDryRunBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    AppTlsDefaultMutationDryRunGate(
+        accepted,
+        evidence.dryRunId,
+        if (accepted) {
+            "app-tls-default-mutation-dry-run-ready"
+        } else {
+            "blocked-app-tls-default-mutation-dry-run-gap"
+        },
+        if (accepted) {
+            "accept-app-tls-default-mutation-dry-run-and-open-apply-gate-packet"
+        } else {
+            "keep-app-tls-default-mutation-blocked-before-apply"
+        },
+        requiredProofs,
+        blockers,
+        accepted,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        appTlsDefaultMutationDryRunNonClaims(),
+        if (accepted) {
+            "open one explicit App TLS default mutation apply gate; do not mutate TLS default or remove stdx in this dry-run packet"
+        } else {
+            "complete seam readiness, TLS config dry-run, stdx rollback, startup observation, focused regression, and public-baseline non-mutation proofs first"
+        },
+        "QUIC can reuse this dry-run gate to keep provider/runtime readiness separate from default-path mutation"
+    )
+}
+
+public func buildAppTlsDefaultMutationApplyGate(
+    evidence: AppTlsDefaultMutationApplyGateEvidence
+): AppTlsDefaultMutationApplyGate {
+    let requiredProofs = appTlsDefaultMutationApplyGateRequiredProofs()
+    let blockers = appTlsDefaultMutationApplyGateBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    AppTlsDefaultMutationApplyGate(
+        accepted,
+        evidence.applyId,
+        if (accepted) {
+            "app-tls-default-mutation-apply-gate-ready"
+        } else {
+            "blocked-app-tls-default-mutation-apply-gate"
+        },
+        if (accepted) {
+            "accept-apply-gate-and-open-native-tls-ingress-or-mutation-packet"
+        } else {
+            "keep-app-tls-default-mutation-blocked-before-native-tls-ingress"
+        },
+        requiredProofs,
+        blockers,
+        evidence.nativeSocketTlsListenSupportProof,
+        evidence.acceptedTransportLiveIngressProof,
+        evidence.appPolicyMutationPlanProof,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        appTlsDefaultMutationApplyGateNonClaims(),
+        if (accepted) {
+            "open one explicit native TLS ingress implementation or App TLS mutation packet; do not mutate TLS default in this apply-gate packet"
+        } else {
+            "complete dry-run, native socket TLS listen support, accepted-transport live ingress, App policy mutation plan, rollback, and regression proofs first"
+        },
+        "QUIC can reuse this apply gate to keep live-ingress support distinct from default-path mutation"
+    )
+}
+
+public func buildAppTlsLiveIngressConsumptionGate(
+    evidence: AppTlsLiveIngressConsumptionEvidence
+): AppTlsLiveIngressConsumptionGate {
+    let requiredProofs = appTlsLiveIngressConsumptionRequiredProofs()
+    let blockers = appTlsLiveIngressConsumptionBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    AppTlsLiveIngressConsumptionGate(
+        accepted,
+        evidence.consumptionId,
+        if (accepted) {
+            "app-tls-live-ingress-consumption-gate-ready"
+        } else {
+            "blocked-app-tls-live-ingress-consumption-gate"
+        },
+        if (accepted) {
+            "accept-hq0576-live-ingress-consumption-and-open-app-tls-default-selection-mutation-packet"
+        } else {
+            "keep-app-tls-default-mutation-blocked-before-live-ingress-consumption"
+        },
+        requiredProofs,
+        blockers,
+        evidence.nativeTlsLiveIngressFirstCutReceiptProof,
+        evidence.acceptedTransportH2HeadersPlusDataProof,
+        evidence.staleNativeIngressBlockerRebasedProof,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        appTlsLiveIngressConsumptionNonClaims(),
+        if (accepted) {
+            "open one explicit App TLS default-selection mutation packet; do not mutate TLS default in this consumption gate"
+        } else {
+            "complete live-ingress receipt, accepted-transport H2 HEADERS+DATA proof, stale blocker rebaseline, rollback, and regression proofs first"
+        },
+        "QUIC can reuse this consumption gate to keep first-cut live ingress separate from default-path mutation"
+    )
+}
+
+public func buildAppTlsDefaultSelectionMutationGate(
+    evidence: AppTlsDefaultSelectionMutationEvidence
+): AppTlsDefaultSelectionMutationGate {
+    let requiredProofs = appTlsDefaultSelectionMutationRequiredProofs()
+    let blockers = appTlsDefaultSelectionMutationBlockers(evidence)
+    let accepted = blockers.size == 0
+
+    AppTlsDefaultSelectionMutationGate(
+        accepted,
+        evidence.mutationId,
+        if (accepted) {
+            "app-tls-default-selection-mutation-accepted"
+        } else {
+            "blocked-app-tls-default-selection-mutation"
+        },
+        if (accepted) {
+            "accept-app-tls-default-selection-mutation-and-preserve-stdx-rollback"
+        } else {
+            "keep-app-tls-default-selection-mutation-blocked"
+        },
+        requiredProofs,
+        blockers,
+        accepted,
+        evidence.tlsConfigDefaultNativeSelectionProof,
+        evidence.explicitStdxRollbackSelectionProof,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        appTlsDefaultSelectionMutationNonClaims(),
+        if (accepted) {
+            "open H1 full default replacement close gate or H2 runtime packet; do not release or remove stdx in this mutation packet"
+        } else {
+            "complete ingress consumption, TLS native selection, explicit stdx rollback, startup observation, focused regression, and public-baseline non-mutation proofs first"
+        },
+        "QUIC can reuse this mutation gate to split default selection from source-zero, release, and browser-grade protocol closure"
+    )
+}
+
+func socketServerEngineShellProductionCandidateRequiredProofs(): Array<String> {
+    [
+        "ACCEPT_LOOP_MULTI_CONNECTION_PROOF",
+        "SHUTDOWN_STOP_PROOF",
+        "KEEPALIVE_SOAK_PROOF",
+        "STREAM_FILE_PARITY_PROOF",
+        "STDX_PARITY_PROOF",
+    ]
+}
+
+func socketServerEngineShellProductionCandidateMissingProofs(
+    evidence: SocketServerEngineShellProductionCandidateEvidence
+): Array<String> {
+    var missing = ArrayList<String>()
+    if (evidence.acceptedConnectionLimit < 2) {
+        missing.add("ACCEPT_LOOP_MULTI_CONNECTION_PROOF")
+    }
+    if (!evidence.shutdownStopProof) {
+        missing.add("SHUTDOWN_STOP_PROOF")
+    }
+    if (!evidence.keepAliveSoakProof) {
+        missing.add("KEEPALIVE_SOAK_PROOF")
+    }
+    if (!evidence.streamFileParityProof) {
+        missing.add("STREAM_FILE_PARITY_PROOF")
+    }
+    if (!evidence.stdxParityProof) {
+        missing.add("STDX_PARITY_PROOF")
+    }
+    missing.toArray()
+}
+
+func socketServerEngineShellDefaultFlipRequiredProofs(): Array<String> {
+    [
+        "PRODUCTION_CANDIDATE_GATE_READY",
+        "OPERATOR_ACCEPTANCE_PROOF",
+        "RELEASE_GUARD_PROOF",
+        "ROLLBACK_PLAN_PROOF",
+        "PUBLIC_DOCS_PROOF",
+    ]
+}
+
+func socketServerEngineShellDefaultFlipMissingProofs(
+    evidence: SocketServerEngineShellDefaultFlipReadinessEvidence
+): Array<String> {
+    var missing = ArrayList<String>()
+    if (!evidence.productionCandidateGate.productionCandidate) {
+        missing.add("PRODUCTION_CANDIDATE_GATE_READY")
+    }
+    if (!evidence.operatorAcceptanceProof) {
+        missing.add("OPERATOR_ACCEPTANCE_PROOF")
+    }
+    if (!evidence.releaseGuardProof) {
+        missing.add("RELEASE_GUARD_PROOF")
+    }
+    if (!evidence.rollbackPlanProof) {
+        missing.add("ROLLBACK_PLAN_PROOF")
+    }
+    if (!evidence.publicDocsProof) {
+        missing.add("PUBLIC_DOCS_PROOF")
+    }
+    missing.toArray()
+}
+
+func socketServerEngineShellDefaultFlipBlockers(
+    evidence: SocketServerEngineShellDefaultFlipReadinessEvidence,
+    missingProofs: Array<String>
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (!evidence.productionCandidateGate.productionCandidate) {
+        blockers.add("PRODUCTION_CANDIDATE_GATE_NOT_READY")
+        for (blocker in evidence.productionCandidateGate.blockers) {
+            blockers.add("PRODUCTION_CANDIDATE_BLOCKER:${blocker}")
+        }
+    }
+    for (missing in missingProofs) {
+        if (missing != "PRODUCTION_CANDIDATE_GATE_READY") {
+            blockers.add("MISSING:${missing}")
+        }
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellProductionCandidateBlockers(
+    evidence: SocketServerEngineShellProductionCandidateEvidence,
+    missingProofs: Array<String>
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.tlsEnabled) {
+        blockers.add("TLS_PROVIDER_SEAM_REQUIRED")
+    }
+    for (missing in missingProofs) {
+        blockers.add("MISSING:${missing}")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellProductionCandidateBlockersWithTlsProviderReadiness(
+    evidence: SocketServerEngineShellProductionCandidateEvidence,
+    missingProofs: Array<String>,
+    providerReadinessGate: ServerJinguiTlsProviderReadinessGate
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (
+        evidence.tlsEnabled &&
+        !providerReadinessGate.h1TlsProviderSeamSatisfied
+    ) {
+        blockers.add("TLS_PROVIDER_SEAM_REQUIRED")
+        blockers.add("TLS_PROVIDER_GATE:${providerReadinessGate.status}")
+        for (blocker in providerReadinessGate.blockers) {
+            blockers.add("TLS_PROVIDER_BLOCKER:${blocker}")
+        }
+    }
+    for (missing in missingProofs) {
+        blockers.add("MISSING:${missing}")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellH1DefaultReplacementPreflightRequiredProofs(
+): Array<String> {
+    [
+        "PREFLIGHT_ID",
+        "PRODUCTION_CANDIDATE_GATE_READY",
+        "DEFAULT_FLIP_READINESS_GATE_READY",
+        "JINGUISSL_TLS_PROVIDER_SEAM_SATISFIED",
+        "STDX_CLAIM_BOUNDARY_PROOF",
+        "DEFAULT_ENGINE_CONFIG_UNCHANGED_PROOF",
+        "HOSTED_DEPENDENCY_PROJECTION_PROOF",
+        "SEPARATE_CHANGE_PACKET_PROOF",
+    ]
+}
+
+func socketServerEngineShellH1DefaultReplacementPreflightBlockers(
+    evidence: SocketServerEngineShellH1DefaultReplacementPreflightEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.preflightId.size == 0) {
+        blockers.add("PREFLIGHT_ID_NOT_CARRIED")
+    }
+    if (!evidence.productionCandidateGate.productionCandidate) {
+        blockers.add("PRODUCTION_CANDIDATE_GATE_NOT_READY")
+        for (blocker in evidence.productionCandidateGate.blockers) {
+            blockers.add("PRODUCTION_CANDIDATE_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.defaultFlipReadinessGate.defaultFlipReady) {
+        blockers.add("DEFAULT_FLIP_READINESS_GATE_NOT_READY")
+        for (blocker in evidence.defaultFlipReadinessGate.blockers) {
+            blockers.add("DEFAULT_FLIP_READINESS_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.providerReadinessGate.h1TlsProviderSeamSatisfied) {
+        blockers.add("JINGUISSL_TLS_PROVIDER_SEAM_NOT_SATISFIED")
+        blockers.add("JINGUISSL_PROVIDER_GATE:${evidence.providerReadinessGate.status}")
+        for (blocker in evidence.providerReadinessGate.blockers) {
+            blockers.add("JINGUISSL_PROVIDER_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.stdxClaimBoundaryProof) {
+        blockers.add("STDX_CLAIM_BOUNDARY_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.defaultEngineConfigUnchangedProof) {
+        blockers.add("DEFAULT_ENGINE_CONFIG_UNCHANGED_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.hostedDependencyProjectionProof) {
+        blockers.add("HOSTED_DEPENDENCY_PROJECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.separateChangePacketProof) {
+        blockers.add("SEPARATE_CHANGE_PACKET_PROOF_NOT_CARRIED")
+    }
+    if (evidence.actualDefaultFlipRequested) {
+        blockers.add("ACTUAL_DEFAULT_ENGINE_FLIP_REQUESTED")
+    }
+    if (evidence.defaultEngineConfigMutationRequested) {
+        blockers.add("DEFAULT_ENGINE_CONFIG_MUTATION_REQUESTED")
+    }
+    if (evidence.runtimeDefaultPathMutationRequested) {
+        blockers.add("RUNTIME_DEFAULT_PATH_MUTATION_REQUESTED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellH1DefaultReplacementPreflightNonClaims(
+): Array<String> {
+    [
+        "NO_ACTUAL_DEFAULT_ENGINE_FLIP",
+        "NO_DEFAULT_ENGINE_CONFIG_MUTATION",
+        "NO_RUNTIME_DEFAULT_PATH_MUTATION",
+        "NO_STDX_REMOVAL",
+        "NO_H1_NATIVE_DEFAULT_REPLACEMENT_CLOSEOUT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func socketServerEngineShellH1DefaultEngineControlledSwitchRequiredProofs(
+): Array<String> {
+    [
+        "SWITCH_ID",
+        "H1_DEFAULT_REPLACEMENT_PREFLIGHT_ACCEPTED",
+        "CANDIDATE_ENGINE_IGNITE_NATIVE_H1",
+        "FALLBACK_ENGINE_STDX_HTTP_SERVER",
+        "CONFIG_HINT_NATIVE_H1",
+        "ROLLBACK_PLAN_PROOF",
+        "OPERATOR_APPROVAL_PROOF",
+        "RELEASE_GUARD_PROOF",
+        "STARTUP_OBSERVATION_PROOF",
+        "APP_CONSTRUCTOR_DEFAULT_UNCHANGED_PROOF",
+    ]
+}
+
+func socketServerEngineShellH1DefaultEngineControlledSwitchBlockers(
+    evidence: SocketServerEngineShellH1DefaultEngineControlledSwitchEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.switchId.size == 0) {
+        blockers.add("SWITCH_ID_NOT_CARRIED")
+    }
+    if (!evidence.preflightGate.h1DefaultReplacementPreflightAccepted) {
+        blockers.add("H1_DEFAULT_REPLACEMENT_PREFLIGHT_NOT_ACCEPTED")
+        for (blocker in evidence.preflightGate.blockers) {
+            blockers.add("PREFLIGHT_BLOCKER:${blocker}")
+        }
+    }
+    if (evidence.candidateEngine != "ignite-native-h1") {
+        blockers.add("CANDIDATE_ENGINE_NOT_IGNITE_NATIVE_H1")
+    }
+    if (evidence.fallbackEngine != "stdx-http-server") {
+        blockers.add("FALLBACK_ENGINE_NOT_STDX_HTTP_SERVER")
+    }
+    if (
+        evidence.configHint != "native-h1" &&
+        evidence.configHint != "ignite-native-h1"
+    ) {
+        blockers.add("CONFIG_HINT_NOT_NATIVE_H1")
+    }
+    if (!evidence.rollbackPlanProof) {
+        blockers.add("ROLLBACK_PLAN_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.operatorApprovalProof) {
+        blockers.add("OPERATOR_APPROVAL_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.releaseGuardProof) {
+        blockers.add("RELEASE_GUARD_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.startupObservationProof) {
+        blockers.add("STARTUP_OBSERVATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.appConstructorDefaultUnchangedProof) {
+        blockers.add("APP_CONSTRUCTOR_DEFAULT_UNCHANGED_PROOF_NOT_CARRIED")
+    }
+    if (evidence.actualDefaultEngineFlipRequested) {
+        blockers.add("ACTUAL_DEFAULT_ENGINE_FLIP_REQUESTED")
+    }
+    if (evidence.appConstructorDefaultMutationRequested) {
+        blockers.add("APP_CONSTRUCTOR_DEFAULT_MUTATION_REQUESTED")
+    }
+    if (evidence.defaultEngineConfigMutationRequested) {
+        blockers.add("DEFAULT_ENGINE_CONFIG_MUTATION_REQUESTED")
+    }
+    if (evidence.runtimeDefaultPathMutationRequested) {
+        blockers.add("RUNTIME_DEFAULT_PATH_MUTATION_REQUESTED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellH1DefaultEngineControlledSwitchNonClaims(
+): Array<String> {
+    [
+        "NO_ACTUAL_DEFAULT_ENGINE_FLIP",
+        "NO_APP_CONSTRUCTOR_DEFAULT_MUTATION",
+        "NO_DEFAULT_ENGINE_CONFIG_MUTATION",
+        "NO_RUNTIME_DEFAULT_PATH_MUTATION",
+        "NO_STDX_REMOVAL",
+        "NO_H1_NATIVE_DEFAULT_REPLACEMENT_CLOSEOUT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func socketServerEngineShellH1DefaultMutationReleaseGuardRequiredProofs(
+): Array<String> {
+    [
+        "GUARD_ID",
+        "H1_DEFAULT_ENGINE_CONTROLLED_SWITCH_ACCEPTED",
+        "RELEASE_VERSION_TARGET",
+        "PUBLIC_BASELINE_PROJECTION",
+        "RELEASE_GUARD_PROOF",
+        "ROLLBACK_VERIFICATION_PROOF",
+        "PUBLIC_DOCS_PROOF",
+        "MIGRATION_GUIDE_PROOF",
+        "HOSTED_DEPENDENCY_PROJECTION_PROOF",
+        "HOSTED_DEPENDENCY_RESOLUTION_PROOF",
+        "PUBLIC_BASELINE_PROJECTION_PROOF",
+        "SEPARATE_DEFAULT_MUTATION_PACKET_PROOF",
+    ]
+}
+
+func socketServerEngineShellH1DefaultMutationReleaseGuardBlockers(
+    evidence: SocketServerEngineShellH1DefaultMutationReleaseGuardEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.guardId.size == 0) {
+        blockers.add("GUARD_ID_NOT_CARRIED")
+    }
+    if (!evidence.controlledSwitchGate.controlledSwitchAccepted) {
+        blockers.add("H1_DEFAULT_ENGINE_CONTROLLED_SWITCH_NOT_ACCEPTED")
+        for (blocker in evidence.controlledSwitchGate.blockers) {
+            blockers.add("CONTROLLED_SWITCH_BLOCKER:${blocker}")
+        }
+    }
+    if (evidence.releaseVersionTarget.size == 0) {
+        blockers.add("RELEASE_VERSION_TARGET_NOT_CARRIED")
+    }
+    if (evidence.publicBaselineProjection.size == 0) {
+        blockers.add("PUBLIC_BASELINE_PROJECTION_NOT_CARRIED")
+    }
+    if (!evidence.releaseGuardProof) {
+        blockers.add("RELEASE_GUARD_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.rollbackVerificationProof) {
+        blockers.add("ROLLBACK_VERIFICATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.publicDocsProof) {
+        blockers.add("PUBLIC_DOCS_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.migrationGuideProof) {
+        blockers.add("MIGRATION_GUIDE_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.hostedDependencyProjectionProof) {
+        blockers.add("HOSTED_DEPENDENCY_PROJECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.hostedDependencyResolutionProof) {
+        blockers.add("HOSTED_DEPENDENCY_RESOLUTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.publicBaselineProjectionProof) {
+        blockers.add("PUBLIC_BASELINE_PROJECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.separateDefaultMutationPacketProof) {
+        blockers.add("SEPARATE_DEFAULT_MUTATION_PACKET_PROOF_NOT_CARRIED")
+    }
+    if (evidence.actualDefaultEngineFlipRequested) {
+        blockers.add("ACTUAL_DEFAULT_ENGINE_FLIP_REQUESTED")
+    }
+    if (evidence.appConstructorDefaultMutationRequested) {
+        blockers.add("APP_CONSTRUCTOR_DEFAULT_MUTATION_REQUESTED")
+    }
+    if (evidence.defaultEngineConfigMutationRequested) {
+        blockers.add("DEFAULT_ENGINE_CONFIG_MUTATION_REQUESTED")
+    }
+    if (evidence.runtimeDefaultPathMutationRequested) {
+        blockers.add("RUNTIME_DEFAULT_PATH_MUTATION_REQUESTED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellH1DefaultMutationReleaseGuardNonClaims(
+): Array<String> {
+    [
+        "NO_ACTUAL_DEFAULT_ENGINE_FLIP",
+        "NO_APP_CONSTRUCTOR_DEFAULT_MUTATION",
+        "NO_DEFAULT_ENGINE_CONFIG_MUTATION",
+        "NO_RUNTIME_DEFAULT_PATH_MUTATION",
+        "NO_STDX_REMOVAL",
+        "NO_H1_NATIVE_DEFAULT_REPLACEMENT_CLOSEOUT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+        "NO_RELEASE_TAG_MR_PR_HOSTED_PUBLICATION",
+    ]
+}
+
+func socketServerEngineShellH1CleartextDefaultCloseRequiredProofs(
+): Array<String> {
+    [
+        "CLOSE_ID",
+        "H1_DEFAULT_MUTATION_RELEASE_GUARD_ACCEPTED",
+        "DEFAULT_NATIVE_SELECTION_PROOF",
+        "STDX_ROLLBACK_HINT_PROOF",
+        "TLS_FALLBACK_PRESERVATION_PROOF",
+        "FOCUSED_REGRESSION_PROOF",
+        "PUBLIC_BASELINE_NON_MUTATION_PROOF",
+    ]
+}
+
+func socketServerEngineShellH1CleartextDefaultCloseBlockers(
+    evidence: SocketServerEngineShellH1CleartextDefaultCloseEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.closeId.size == 0) {
+        blockers.add("CLOSE_ID_NOT_CARRIED")
+    }
+    if (!evidence.defaultMutationReleaseGuard.releaseGuardAccepted) {
+        blockers.add("H1_DEFAULT_MUTATION_RELEASE_GUARD_NOT_ACCEPTED")
+        for (blocker in evidence.defaultMutationReleaseGuard.blockers) {
+            blockers.add("RELEASE_GUARD_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.defaultNativeSelectionProof) {
+        blockers.add("DEFAULT_NATIVE_SELECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.stdxRollbackHintProof) {
+        blockers.add("STDX_ROLLBACK_HINT_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.tlsFallbackPreservationProof) {
+        blockers.add("TLS_FALLBACK_PRESERVATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.focusedRegressionProof) {
+        blockers.add("FOCUSED_REGRESSION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.publicBaselineNonMutationProof) {
+        blockers.add("PUBLIC_BASELINE_NON_MUTATION_PROOF_NOT_CARRIED")
+    }
+    if (evidence.sourceZeroStdxClaimed) {
+        blockers.add("SOURCE_ZERO_STDX_CLAIMED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.tlsNativeH1Claimed) {
+        blockers.add("TLS_NATIVE_H1_CLAIMED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellH1CleartextDefaultCloseNonClaims(
+): Array<String> {
+    [
+        "NO_IGNITE0700_PUBLIC_BASELINE_MUTATION",
+        "NO_SOURCE_ZERO_STDX_CLAIM",
+        "NO_STDX_REMOVAL",
+        "NO_TLS_NATIVE_H1_CLAIM",
+        "NO_FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func socketServerEngineShellH1TlsNativeSeamCloseGapRequiredProofs(
+): Array<String> {
+    [
+        "CLOSE_ID",
+        "H1_CLEARTEXT_DEFAULT_CLOSE_ACCEPTED",
+        "JINGUISSL_PROVIDER_READINESS_ACCEPTED",
+        "ACCEPTED_TRANSPORT_ATTACH_PASS_PROOF",
+        "RUNTIME_SAFE_HANDSHAKE_PROOF",
+        "LIVE_LISTEN_ATTACH_PROOF",
+        "TLS_CONFIG_SELECTION_PROOF",
+        "ROLLBACK_FALLBACK_PROOF",
+    ]
+}
+
+func socketServerEngineShellH1TlsNativeSeamCloseGapBlockers(
+    evidence: SocketServerEngineShellH1TlsNativeSeamCloseGapEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.closeId.size == 0) {
+        blockers.add("CLOSE_ID_NOT_CARRIED")
+    }
+    if (!evidence.cleartextDefaultCloseGate.cleartextDefaultCloseAccepted) {
+        blockers.add("H1_CLEARTEXT_DEFAULT_CLOSE_NOT_ACCEPTED")
+        for (blocker in evidence.cleartextDefaultCloseGate.blockers) {
+            blockers.add("CLEARTEXT_CLOSE_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.providerReadinessGate.providerReadinessAccepted) {
+        blockers.add("JINGUISSL_PROVIDER_READINESS_NOT_ACCEPTED")
+        for (blocker in evidence.providerReadinessGate.blockers) {
+            blockers.add("PROVIDER_READINESS_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.providerReadinessGate.h1TlsProviderSeamSatisfied) {
+        blockers.add("H1_TLS_PROVIDER_SEAM_NOT_SATISFIED")
+    }
+    if (!evidence.acceptedTransportAttachPassProof) {
+        blockers.add("ACCEPTED_TRANSPORT_ATTACH_PASS_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.runtimeSafeHandshakeProof) {
+        blockers.add("RUNTIME_SAFE_HANDSHAKE_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.liveListenAttachProof) {
+        blockers.add("LIVE_LISTEN_ATTACH_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.tlsConfigSelectionProof) {
+        blockers.add("TLS_CONFIG_SELECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.rollbackFallbackProof) {
+        blockers.add("ROLLBACK_FALLBACK_PROOF_NOT_CARRIED")
+    }
+    if (evidence.defaultTlsNativeMutationRequested) {
+        blockers.add("DEFAULT_TLS_NATIVE_MUTATION_REQUESTED")
+    }
+    if (evidence.sourceZeroStdxClaimed) {
+        blockers.add("SOURCE_ZERO_STDX_CLAIMED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.fullH1NativeDefaultReplacementClaimed) {
+        blockers.add("FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIMED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func socketServerEngineShellH1TlsNativeSeamCloseGapNonClaims(
+): Array<String> {
+    [
+        "NO_APP_TLS_DEFAULT_MUTATION",
+        "NO_IGNITE0700_PUBLIC_BASELINE_MUTATION",
+        "NO_SOURCE_ZERO_STDX_CLAIM",
+        "NO_STDX_REMOVAL",
+        "NO_FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func appTlsDefaultMutationDryRunRequiredProofs(
+): Array<String> {
+    [
+        "DRY_RUN_ID",
+        "H1_TLS_NATIVE_SEAM_CLOSE_GAP_READY",
+        "TLS_CONFIG_NATIVE_SELECTION_DRY_RUN_PROOF",
+        "STDX_ROLLBACK_HINT_PROOF",
+        "STARTUP_OBSERVATION_PROOF",
+        "FOCUSED_REGRESSION_PROOF",
+        "PUBLIC_BASELINE_NON_MUTATION_PROOF",
+    ]
+}
+
+func appTlsDefaultMutationDryRunBlockers(
+    evidence: AppTlsDefaultMutationDryRunEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.dryRunId.size == 0) {
+        blockers.add("DRY_RUN_ID_NOT_CARRIED")
+    }
+    if (!evidence.h1TlsNativeSeamGate.h1TlsNativeSeamReady) {
+        blockers.add("H1_TLS_NATIVE_SEAM_CLOSE_GAP_NOT_READY")
+        for (blocker in evidence.h1TlsNativeSeamGate.blockers) {
+            blockers.add("H1_TLS_SEAM_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.tlsConfigNativeSelectionDryRunProof) {
+        blockers.add("TLS_CONFIG_NATIVE_SELECTION_DRY_RUN_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.stdxRollbackHintProof) {
+        blockers.add("STDX_ROLLBACK_HINT_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.startupObservationProof) {
+        blockers.add("STARTUP_OBSERVATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.focusedRegressionProof) {
+        blockers.add("FOCUSED_REGRESSION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.publicBaselineNonMutationProof) {
+        blockers.add("PUBLIC_BASELINE_NON_MUTATION_PROOF_NOT_CARRIED")
+    }
+    if (evidence.actualAppTlsDefaultMutationRequested) {
+        blockers.add("ACTUAL_APP_TLS_DEFAULT_MUTATION_REQUESTED")
+    }
+    if (evidence.sourceZeroStdxClaimed) {
+        blockers.add("SOURCE_ZERO_STDX_CLAIMED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.fullH1NativeDefaultReplacementClaimed) {
+        blockers.add("FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIMED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func appTlsDefaultMutationDryRunNonClaims(): Array<String> {
+    [
+        "NO_ACTUAL_APP_TLS_DEFAULT_MUTATION",
+        "NO_IGNITE0700_PUBLIC_BASELINE_MUTATION",
+        "NO_SOURCE_ZERO_STDX_CLAIM",
+        "NO_STDX_REMOVAL",
+        "NO_FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func appTlsDefaultMutationApplyGateRequiredProofs(): Array<String> {
+    [
+        "APPLY_ID",
+        "APP_TLS_DEFAULT_MUTATION_DRY_RUN_ACCEPTED",
+        "NATIVE_SOCKET_TLS_LISTEN_SUPPORT_PROOF",
+        "ACCEPTED_TRANSPORT_LIVE_INGRESS_PROOF",
+        "APP_POLICY_MUTATION_PLAN_PROOF",
+        "ROLLBACK_VERIFICATION_PROOF",
+        "FOCUSED_REGRESSION_PROOF",
+    ]
+}
+
+func appTlsDefaultMutationApplyGateBlockers(
+    evidence: AppTlsDefaultMutationApplyGateEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.applyId.size == 0) {
+        blockers.add("APPLY_ID_NOT_CARRIED")
+    }
+    if (!evidence.dryRunGate.dryRunAccepted) {
+        blockers.add("APP_TLS_DEFAULT_MUTATION_DRY_RUN_NOT_ACCEPTED")
+        for (blocker in evidence.dryRunGate.blockers) {
+            blockers.add("DRY_RUN_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.nativeSocketTlsListenSupportProof) {
+        blockers.add("NATIVE_SOCKET_TLS_LISTEN_SUPPORT_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.acceptedTransportLiveIngressProof) {
+        blockers.add("ACCEPTED_TRANSPORT_LIVE_INGRESS_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.appPolicyMutationPlanProof) {
+        blockers.add("APP_POLICY_MUTATION_PLAN_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.rollbackVerificationProof) {
+        blockers.add("ROLLBACK_VERIFICATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.focusedRegressionProof) {
+        blockers.add("FOCUSED_REGRESSION_PROOF_NOT_CARRIED")
+    }
+    if (evidence.actualAppTlsDefaultMutationRequested) {
+        blockers.add("ACTUAL_APP_TLS_DEFAULT_MUTATION_REQUESTED")
+    }
+    if (evidence.nativeTlsLiveIngressImplementationRequested) {
+        blockers.add("NATIVE_TLS_LIVE_INGRESS_IMPLEMENTATION_REQUESTED")
+    }
+    if (evidence.sourceZeroStdxClaimed) {
+        blockers.add("SOURCE_ZERO_STDX_CLAIMED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.fullH1NativeDefaultReplacementClaimed) {
+        blockers.add("FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIMED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func appTlsDefaultMutationApplyGateNonClaims(): Array<String> {
+    [
+        "NO_ACTUAL_APP_TLS_DEFAULT_MUTATION",
+        "NO_NATIVE_TLS_LIVE_INGRESS_IMPLEMENTATION",
+        "NO_IGNITE0700_PUBLIC_BASELINE_MUTATION",
+        "NO_SOURCE_ZERO_STDX_CLAIM",
+        "NO_STDX_REMOVAL",
+        "NO_FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func appTlsLiveIngressConsumptionRequiredProofs(): Array<String> {
+    [
+        "CONSUMPTION_ID",
+        "APP_TLS_DEFAULT_MUTATION_APPLY_GATE_ACCEPTED",
+        "NATIVE_TLS_LIVE_INGRESS_FIRST_CUT_RECEIPT_PROOF",
+        "ACCEPTED_TRANSPORT_H2_HEADERS_PLUS_DATA_PROOF",
+        "STALE_NATIVE_INGRESS_BLOCKER_REBASED_PROOF",
+        "APP_DEFAULT_MUTATION_POLICY_SEPARATE_PROOF",
+        "ROLLBACK_VERIFICATION_PROOF",
+        "FOCUSED_REGRESSION_PROOF",
+    ]
+}
+
+func appTlsLiveIngressConsumptionBlockers(
+    evidence: AppTlsLiveIngressConsumptionEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.consumptionId.size == 0) {
+        blockers.add("CONSUMPTION_ID_NOT_CARRIED")
+    }
+    if (!evidence.applyGate.applyGateAccepted) {
+        blockers.add("APP_TLS_DEFAULT_MUTATION_APPLY_GATE_NOT_ACCEPTED")
+        for (blocker in evidence.applyGate.blockers) {
+            blockers.add("APPLY_GATE_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.nativeTlsLiveIngressFirstCutReceiptProof) {
+        blockers.add("NATIVE_TLS_LIVE_INGRESS_FIRST_CUT_RECEIPT_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.acceptedTransportH2HeadersPlusDataProof) {
+        blockers.add("ACCEPTED_TRANSPORT_H2_HEADERS_PLUS_DATA_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.staleNativeIngressBlockerRebasedProof) {
+        blockers.add("STALE_NATIVE_INGRESS_BLOCKER_REBASED_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.appDefaultMutationPolicySeparateProof) {
+        blockers.add("APP_DEFAULT_MUTATION_POLICY_SEPARATE_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.rollbackVerificationProof) {
+        blockers.add("ROLLBACK_VERIFICATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.focusedRegressionProof) {
+        blockers.add("FOCUSED_REGRESSION_PROOF_NOT_CARRIED")
+    }
+    if (evidence.actualAppTlsDefaultMutationRequested) {
+        blockers.add("ACTUAL_APP_TLS_DEFAULT_MUTATION_REQUESTED")
+    }
+    if (evidence.sourceZeroStdxClaimed) {
+        blockers.add("SOURCE_ZERO_STDX_CLAIMED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.fullH1NativeDefaultReplacementClaimed) {
+        blockers.add("FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIMED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func appTlsLiveIngressConsumptionNonClaims(): Array<String> {
+    [
+        "NO_ACTUAL_APP_TLS_DEFAULT_MUTATION",
+        "NO_IGNITE0700_PUBLIC_BASELINE_MUTATION",
+        "NO_SOURCE_ZERO_STDX_CLAIM",
+        "NO_STDX_REMOVAL",
+        "NO_FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_BROWSER_GRADE_TLS_H2_COMPATIBILITY_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func appTlsDefaultSelectionMutationRequiredProofs(): Array<String> {
+    [
+        "MUTATION_ID",
+        "APP_TLS_LIVE_INGRESS_CONSUMPTION_ACCEPTED",
+        "TLS_CONFIG_DEFAULT_NATIVE_SELECTION_PROOF",
+        "EXPLICIT_STDX_ROLLBACK_SELECTION_PROOF",
+        "STARTUP_OBSERVATION_PROOF",
+        "FOCUSED_REGRESSION_PROOF",
+        "PUBLIC_BASELINE_NON_MUTATION_PROOF",
+    ]
+}
+
+func appTlsDefaultSelectionMutationBlockers(
+    evidence: AppTlsDefaultSelectionMutationEvidence
+): Array<String> {
+    var blockers = ArrayList<String>()
+    if (evidence.mutationId.size == 0) {
+        blockers.add("MUTATION_ID_NOT_CARRIED")
+    }
+    if (!evidence.consumptionGate.consumptionGateAccepted) {
+        blockers.add("APP_TLS_LIVE_INGRESS_CONSUMPTION_NOT_ACCEPTED")
+        for (blocker in evidence.consumptionGate.blockers) {
+            blockers.add("CONSUMPTION_GATE_BLOCKER:${blocker}")
+        }
+    }
+    if (!evidence.tlsConfigDefaultNativeSelectionProof) {
+        blockers.add("TLS_CONFIG_DEFAULT_NATIVE_SELECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.explicitStdxRollbackSelectionProof) {
+        blockers.add("EXPLICIT_STDX_ROLLBACK_SELECTION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.startupObservationProof) {
+        blockers.add("STARTUP_OBSERVATION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.focusedRegressionProof) {
+        blockers.add("FOCUSED_REGRESSION_PROOF_NOT_CARRIED")
+    }
+    if (!evidence.publicBaselineNonMutationProof) {
+        blockers.add("PUBLIC_BASELINE_NON_MUTATION_PROOF_NOT_CARRIED")
+    }
+    if (evidence.sourceZeroStdxClaimed) {
+        blockers.add("SOURCE_ZERO_STDX_CLAIMED")
+    }
+    if (evidence.stdxRemovalRequested) {
+        blockers.add("STDX_REMOVAL_REQUESTED")
+    }
+    if (evidence.fullH1NativeDefaultReplacementClaimed) {
+        blockers.add("FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLAIMED")
+    }
+    if (evidence.h2RuntimeClosureClaimed) {
+        blockers.add("H2_RUNTIME_CLOSURE_CLAIMED")
+    }
+    if (evidence.browserGradeTlsH2CompatibilityClaimed) {
+        blockers.add("BROWSER_GRADE_TLS_H2_COMPATIBILITY_CLAIMED")
+    }
+    if (evidence.publicReleaseOrHostedPublicationClaimed) {
+        blockers.add("PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIMED")
+    }
+    blockers.toArray()
+}
+
+func appTlsDefaultSelectionMutationNonClaims(): Array<String> {
+    [
+        "NO_IGNITE0700_PUBLIC_BASELINE_MUTATION",
+        "NO_SOURCE_ZERO_STDX_CLAIM",
+        "NO_STDX_REMOVAL",
+        "NO_FULL_H1_NATIVE_DEFAULT_REPLACEMENT_CLOSEOUT_CLAIM",
+        "NO_H2_RUNTIME_CLOSURE_CLAIM",
+        "NO_BROWSER_GRADE_TLS_H2_COMPATIBILITY_CLAIM",
+        "NO_PUBLIC_RELEASE_OR_HOSTED_PUBLICATION_CLAIM",
+    ]
+}
+
+func socketServerEngineShellProductionCandidateGaps(
+    missingProofs: Array<String>,
+    blockers: Array<String>
+): Array<String> {
+    var gaps = ArrayList<String>()
+    for (missing in missingProofs) {
+        gaps.add(missing)
+    }
+    for (blocker in blockers) {
+        if (blocker == "TLS_PROVIDER_SEAM_REQUIRED") {
+            gaps.add("TLS_PROVIDER_SEAM_REQUIRED")
+        }
+    }
+    gaps.toArray()
+}
+
+func socketServerEngineShellProductionCandidateGapsWithTlsProviderReadiness(
+    missingProofs: Array<String>,
+    blockers: Array<String>
+): Array<String> {
+    var gaps = ArrayList<String>()
+    for (missing in missingProofs) {
+        gaps.add(missing)
+    }
+    for (blocker in blockers) {
+        if (blocker == "TLS_PROVIDER_SEAM_REQUIRED") {
+            gaps.add("TLS_PROVIDER_SEAM_REQUIRED")
+        } else if (serverEngineTextStartsWith(blocker, "TLS_PROVIDER_GATE:")) {
+            gaps.add(blocker)
+        }
+    }
+    gaps.toArray()
 }
 
 public class StdxServerEngine <: ServerEngine {
@@ -4110,16 +5317,6 @@ func cloneServerEngineByteWindow(
     while (i < size) {
         out[i] = input[start + i]
         i += 1
-    }
-    out
-}
-
-func cloneServerEngineHeaders(headers: HttpHeaders): HttpHeaders {
-    let out = HttpHeaders()
-    for ((name, values) in headers) {
-        for (value in values) {
-            out.add(name, value)
-        }
     }
     out
 }

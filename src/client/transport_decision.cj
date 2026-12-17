@@ -79,6 +79,7 @@ func buildClientTransportSelectionDecision(
     x509Verify: ?security.X509VerifyOption,
     requestCryptoConfig!: ?api2.ClientCryptoConfig = None,
     requiresMultipart!: Bool = false,
+    requiresStreaming!: Bool = false,
     preferredBackendHint!: String = "",
     allowExperimental!: Bool = false
 ): TransportSelectionDecision {
@@ -87,7 +88,7 @@ func buildClientTransportSelectionDecision(
     let contractRequest = api2.BackendSelectionRequest(
         "client",
         scheme,
-        false,
+        requiresStreaming,
         requiresMultipart,
         isX509Enabled(x509Verify),
         preferredBackendHint,
@@ -95,7 +96,13 @@ func buildClientTransportSelectionDecision(
         0,
         "sni=" + extractTransportHost(targetUrl)
     )
-    let contractDecision = api2.selectBackend(contractRequest)
+    let contractDecision = if (preferredBackendHint.trimAscii() == NATIVE_H1_CLIENT_BACKEND) {
+        api2.selectBackend(contractRequest, nativeH1ClientCapabilities())
+    } else if (preferredBackendHint.trimAscii() == NATIVE_H2_CLIENT_BACKEND) {
+        api2.selectBackend(contractRequest, nativeH2ClientCapabilities())
+    } else {
+        api2.selectBackend(contractRequest)
+    }
     let tlsPlan = api2.buildTlsAttachPlan(contractRequest, contractDecision)
 
     TransportSelectionDecision(
@@ -111,6 +118,86 @@ func buildClientTransportSelectionDecision(
         contractDecision.selectedBackend,
         firstStringOrDash(contractDecision.fallbackChain)
     )
+}
+
+func nativeH2ClientCapabilities(): Array<api2.BackendCapabilityRecord> {
+    [
+        api2.BackendCapabilityRecord(
+            NATIVE_H2_CLIENT_BACKEND,
+            "ignite-native-h2",
+            "cross-platform-socket-baseline",
+            "cj>=1.0.0",
+            true,
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            ["BUFFERED_REQUEST_BODY_ONLY"],
+            [
+                "NATIVE_H2_REST_CLIENT_PREVIEW",
+                "ONE_PUBLIC_STREAM_LEASE_PER_CONNECTION",
+                "TLS13_EXPLICIT_CONFIG",
+                "H2_NO_TLS_POOLING"
+            ]
+        ),
+        api2.BackendCapabilityRecord(
+            "stdx-default",
+            "stdx",
+            "cross-platform",
+            "cj>=1.0.0",
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            [],
+            ["CURRENT_STABLE_DEFAULT_PATH"]
+        )
+    ]
+}
+
+func nativeH1ClientCapabilities(): Array<api2.BackendCapabilityRecord> {
+    [
+        api2.BackendCapabilityRecord(
+            NATIVE_H1_CLIENT_BACKEND,
+            "ignite-native-h1",
+            "cross-platform-socket-baseline",
+            "cj>=1.0.0",
+            true,
+            true,
+            true,
+            false,
+            false,
+            true,
+            false,
+            [],
+            [
+                "TLS13_EXPLICIT_CONFIG",
+                "H1_NO_TLS_POOLING",
+                "H2_TLS_NOT_YET_ATTACHED",
+                "NATIVE_H1_CLIENT_PREVIEW"
+            ]
+        ),
+        api2.BackendCapabilityRecord(
+            "stdx-default",
+            "stdx",
+            "cross-platform",
+            "cj>=1.0.0",
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            true,
+            [],
+            ["CURRENT_STABLE_DEFAULT_PATH"]
+        )
+    ]
 }
 
 func buildSuggestedFallbackDecisionRecord(

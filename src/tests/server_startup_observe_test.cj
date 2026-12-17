@@ -172,7 +172,7 @@ public class ServerStartupObserveTestSuite {
         app.get("/shell-startup-observe", { ctx =>
             let _ = ctx.sendString("shell-startup-observe")
         })
-        app.serverEngine(SocketServerEngineShell())
+        app.useExperimentalNativeH1ServerEngine()
         app.onStartupObserve({ event =>
             phases.add(event.phase)
             codes.add(event.failureCode)

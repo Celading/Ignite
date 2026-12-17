@@ -1,13 +1,121 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
+import ignite.middleware.*
 import std.collection.{ArrayList, HashMap}
-import std.fs.{exists, File, OpenMode}
+import std.fs.{exists, Directory, File, OpenMode}
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class FileDownloadAndRestfulTestSuite {
+    @TestCase
+    public func testStaticMiddlewareNegotiatesPrecompressedBrotliAndFallsBackForRange(): Unit {
+        let root = getTempDirectory().join("ignite_precompressed_static").toString()
+        if (!exists(root)) {
+            Directory.create(root, recursive: true)
+        }
+        let original = "console.log('identity')"
+        let brotliWire = "precompressed-brotli-wire"
+        let zstdWire = "precompressed-zstd-wire"
+        writeTextFile(root + "/app.js", original)
+        writeTextFile(root + "/app.js.br", brotliWire)
+        writeTextFile(root + "/app.js.zst", zstdWire)
+        let port = chooseUploadTestPort(1905)
+
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.use(staticFileMiddleware(config: StaticFileConfig(root: root)))
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        try {
+            let br = sendRawDownloadWithRetry(
+                port,
+                "GET",
+                "/app.js",
+                headers: [("accept-encoding", "zstd;q=0.5, br;q=1")]
+            )
+            @Assert(br.status, UInt16(200))
+            @Assert(br.header("content-encoding") ?? "", "br")
+            @Assert(br.header("content-type") ?? "", "application/javascript; charset=utf-8")
+            @Assert(br.header("vary") ?? "", "Accept-Encoding")
+            @Assert(br.header("accept-ranges") ?? "", "none")
+            @Assert(br.body, brotliWire)
+
+            let zstd = sendRawDownloadWithRetry(
+                port,
+                "GET",
+                "/app.js",
+                headers: [("accept-encoding", "br;q=0, zstd;q=1")]
+            )
+            @Assert(zstd.header("content-encoding") ?? "", "zstd")
+            @Assert(zstd.body, zstdWire)
+
+            let ranged = sendRawDownloadWithRetry(
+                port,
+                "GET",
+                "/app.js",
+                headers: [("accept-encoding", "br"), ("range", "bytes=0-3")]
+            )
+            @Assert(ranged.header("content-encoding") ?? "", "")
+            @Assert(ranged.body, original)
+        } finally {
+            shutdownUploadTestApp(app, serverFuture)
+        }
+    }
+
+    @TestCase
+    public func testAppStaticAndSpaSharePrecompressedSelection(): Unit {
+        let root = getTempDirectory().join("ignite_precompressed_app_static").toString()
+        if (!exists(root)) {
+            Directory.create(root, recursive: true)
+        }
+        writeTextFile(root + "/app.js", "identity-app-static")
+        writeTextFile(root + "/app.js.br", "brotli-app-static")
+        writeTextFile(root + "/index.html", "identity-spa-index")
+        writeTextFile(root + "/index.html.br", "brotli-spa-index")
+        let port = chooseUploadTestPort(1907)
+
+        let app = App(config: Config(enableNetworkChangeNotice: false))
+        app.`static`("/assets", root)
+        app.staticSpa("/spa", root, indexFile: "index.html")
+        let serverFuture = spawn { app.listen("127.0.0.1", port) }
+        try {
+            let asset = sendRawDownloadWithRetry(
+                port,
+                "GET",
+                "/assets/app.js",
+                headers: [("accept-encoding", "br")]
+            )
+            @Assert(asset.status, UInt16(200))
+            @Assert(asset.header("content-encoding") ?? "", "br")
+            @Assert(asset.header("content-type") ?? "", "application/javascript; charset=utf-8")
+            @Assert(asset.body, "brotli-app-static")
+
+            let assetHead = sendRawDownloadWithRetry(
+                port,
+                "HEAD",
+                "/assets/app.js",
+                headers: [("accept-encoding", "br")]
+            )
+            @Assert(assetHead.status, UInt16(200))
+            @Assert(assetHead.header("content-encoding") ?? "", "br")
+            @Assert(assetHead.header("content-length") ?? "", "17")
+            @Assert(assetHead.body, "")
+
+            let spa = sendRawDownloadWithRetry(
+                port,
+                "GET",
+                "/spa/missing-route",
+                headers: [("accept-encoding", "br")]
+            )
+            @Assert(spa.status, UInt16(200))
+            @Assert(spa.header("content-encoding") ?? "", "br")
+            @Assert(spa.header("content-type") ?? "", "text/html; charset=utf-8")
+            @Assert(spa.body, "brotli-spa-index")
+        } finally {
+            shutdownUploadTestApp(app, serverFuture)
+        }
+    }
+
     @TestCase
     public func testDownloadAndRangeSupportLeadingSlashRelativePath(): Unit {
         let app = App(config: Config())
@@ -37,7 +145,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testLargeFileDownloadAndRangeStreamAcrossChunks(): Unit {
-        let fixturePath = "/tmp/ignite_streaming_download_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_streaming_download_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -79,8 +187,100 @@ public class FileDownloadAndRestfulTestSuite {
     }
 
     @TestCase
+    public func testDownloadWrapperRecordsIoDriverDownloadEventInLocals(): Unit {
+        let fixturePath = getTempDirectory().join("ignite_download_wrapper_iodriver_fixture.txt").toString()
+        let payload = buildLargeAsciiPayload()
+        writeTextFile(fixturePath, payload)
+
+        let app = App(config: Config(enableIoDriverRequestDiagnostics: true))
+        app.get("/download-wrapper-iodriver", { ctx =>
+            let _ = ctx.download(fixturePath, filename: "wrapped.txt")
+            exposeDownloadIoDriverLocalsAsTestHeaders(ctx)
+        })
+
+        let resp = app.handleForTest("GET", "/download-wrapper-iodriver")
+        @Assert(resp.status, UInt16(200))
+        @Assert(resp.header("content-disposition") ?? "", "attachment; filename=\"wrapped.txt\"")
+        @Assert(resp.header("x-test-iodriver-selected") ?? "", "ignite-stream-seam")
+        @Assert(resp.header("x-test-iodriver-shape") ?? "", "http-download")
+        @Assert(resp.header("x-test-iodriver-event-count") ?? "", "1")
+        @Assert(
+            resp.header("x-test-iodriver-event-first") ?? "",
+            "shape=http-download,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+        )
+        @Assert(resp.body, payload)
+    }
+
+    @TestCase
+    public func testSendFileRecordsIoDriverDownloadEventInLocals(): Unit {
+        let fixturePath = getTempDirectory().join("ignite_file_iodriver_fixture.txt").toString()
+        let payload = buildLargeAsciiPayload()
+        writeTextFile(fixturePath, payload)
+
+        let app = App(config: Config(enableIoDriverRequestDiagnostics: true))
+        app.get("/file-iodriver", { ctx =>
+            let _ = ctx.sendFile(fixturePath)
+            exposeDownloadIoDriverLocalsAsTestHeaders(ctx)
+        })
+
+        let resp = app.handleForTest("GET", "/file-iodriver")
+        @Assert(resp.status, UInt16(200))
+        @Assert(resp.header("x-test-iodriver-selected") ?? "", "ignite-stream-seam")
+        @Assert(resp.header("x-test-iodriver-public-path") ?? "", "stable-stream-seam")
+        @Assert(resp.header("x-test-iodriver-zero-copy") ?? "", "false")
+        @Assert(resp.header("x-test-iodriver-benchmark") ?? "", "false")
+        @Assert(resp.header("x-test-iodriver-shape") ?? "", "http-download")
+        @Assert(
+            resp.header("x-test-iodriver-events") ?? "",
+            "shape=http-download,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+        )
+        @Assert(resp.header("x-test-iodriver-event-count") ?? "", "1")
+        @Assert(
+            resp.header("x-test-iodriver-event-first") ?? "",
+            "shape=http-download,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+        )
+        @Assert(resp.body, payload)
+    }
+
+    @TestCase
+    public func testSendFileRangeRecordsIoDriverRangeDownloadDecisionInLocals(): Unit {
+        let fixturePath = getTempDirectory().join("ignite_range_iodriver_fixture.txt").toString()
+        let payload = buildLargeAsciiPayload()
+        writeTextFile(fixturePath, payload)
+
+        let app = App(config: Config(enableIoDriverRequestDiagnostics: true))
+        app.get("/range-iodriver", { ctx =>
+            let _ = ctx.sendFileRange(fixturePath)
+            exposeDownloadIoDriverLocalsAsTestHeaders(ctx)
+        })
+
+        let resp = app.handleForTest(
+            "GET",
+            "/range-iodriver",
+            headers: [("range", "bytes=10-31")]
+        )
+        @Assert(resp.status, UInt16(206))
+        @Assert(resp.header("x-test-iodriver-selected") ?? "", "ignite-stream-seam")
+        @Assert(resp.header("x-test-iodriver-public-path") ?? "", "stable-stream-seam")
+        @Assert(resp.header("x-test-iodriver-zero-copy") ?? "", "false")
+        @Assert(resp.header("x-test-iodriver-benchmark") ?? "", "false")
+        @Assert(resp.header("x-test-iodriver-shape") ?? "", "range-download")
+        @Assert(
+            resp.header("x-test-iodriver-events") ?? "",
+            "shape=range-download,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+        )
+        @Assert(resp.header("x-test-iodriver-event-count") ?? "", "1")
+        @Assert(
+            resp.header("x-test-iodriver-event-first") ?? "",
+            "shape=range-download,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+        )
+        @Assert(resp.header("content-range") ?? "", "bytes 10-31/${payload.size}")
+        @Assert(resp.body, payload[10..32])
+    }
+
+    @TestCase
     public func testLargeFileDownloadAndRangeOverRealHttpKeepKnownLengthWire(): Unit {
-        let fixturePath = "/tmp/ignite_streaming_download_wire_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_streaming_download_wire_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
         let start: Int64 = 4096
@@ -124,7 +324,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testPublicFileSegmentInputStreamSupportsKnownLengthSubrangeMigrationOverRealHttp(): Unit {
-        let fixturePath = "/tmp/ignite_public_file_segment_stream_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_public_file_segment_stream_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
         let start: Int64 = 8192
@@ -161,7 +361,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileStreamsLargeUploadPayload(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_fixture.txt").toString()
         let payload = buildLargeAsciiPayload() + buildLargeAsciiPayload()
 
         let app = App(config: Config(bodyLimit: 1024 * 1024))
@@ -183,7 +383,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileStreamsKnownLengthUploadOverRealHttp(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_wire_known.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_wire_known.txt").toString()
         let payload = buildLargeAsciiPayload() + "known-length-tail"
         let port = chooseUploadTestPort(1881)
 
@@ -221,7 +421,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileStreamsChunkedUploadOverRealHttp(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_wire_chunked.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_wire_chunked.txt").toString()
         let payload = buildLargeAsciiPayload() + buildLargeAsciiPayload() + "chunked-tail"
         let port = chooseUploadTestPort(1889)
 
@@ -259,7 +459,7 @@ public class FileDownloadAndRestfulTestSuite {
 
     @TestCase
     public func testSaveBodyToFileRejectsOversizeChunkedUploadOverRealHttpAndRemovesPartialFile(): Unit {
-        let fixturePath = "/tmp/ignite_push_upload_wire_chunked_overflow.txt"
+        let fixturePath = getTempDirectory().join("ignite_push_upload_wire_chunked_overflow.txt").toString()
         let payload = "123456789"
         let port = chooseUploadTestPort(1911)
 
@@ -453,10 +653,38 @@ public class FileDownloadAndRestfulTestSuite {
         }
     }
 
+    func exposeDownloadIoDriverLocalsAsTestHeaders(ctx: Ctx): Unit {
+        let _ = ctx
+            .setHeader("x-test-iodriver-selected", ctx.getLocal(IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-public-path", ctx.getLocal(IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-zero-copy", ctx.getLocal(IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-benchmark", ctx.getLocal(IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-shape", ctx.getLocal(IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-events", ctx.getLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-event-count", downloadIoDriverTypedEventCountLabel(ctx))
+            .setHeader("x-test-iodriver-event-first", downloadIoDriverTypedEventAt(ctx, 0))
+    }
+
+    func downloadIoDriverTypedEventCountLabel(ctx: Ctx): String {
+        match (ctx.getLocalValue<ArrayList<String>>(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY)) {
+            case Some(events) => events.size.toString()
+            case None => "0"
+        }
+    }
+
+    func downloadIoDriverTypedEventAt(ctx: Ctx, index: Int64): String {
+        match (ctx.getLocalValue<ArrayList<String>>(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY)) {
+            case Some(events) =>
+                if (index >= 0 && index < events.size) {
+                    return events[index]
+                }
+                ""
+            case None => ""
+        }
+    }
+
     func chooseUploadTestPort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 46000 + ((nowMs + offset) % 10000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func shutdownUploadTestApp(app: App, future: Future<Unit>): Unit {

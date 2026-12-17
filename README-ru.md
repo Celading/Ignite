@@ -1,17 +1,17 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Cangjie-Ignite-ff6b35?style=for-the-badge&labelColor=1a1a2e" alt="Ignite" />
-  <img src="https://img.shields.io/badge/version-0.7.8-blue?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
+  <img src="https://img.shields.io/badge/version-0.8.17-orange?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-green?style=for-the-badge&labelColor=1a1a2e" alt="License" />
 </p>
 <div align="center">
 <pre style="background:#00000000">
 ┌─────────────────────────────────────────────────────┐
-│                  <span style="color:#88C0D0;">Ignite v0.7.8</span>                     │
+│                 <span style="color:#88C0D0;">Ignite v0.8.17</span>                     │
 │  <span style="color:#6EB186;">http://127.0.0.1:8080</span><span style="color:#9AA0A6;"> || (bound on 0.0.0.0:8080)</span>   │
 │                                                     │
 │ Touchpoints <span style="color:#666666;">.........</span> 16  Processes <span style="color:#666666;">............</span> 1  │
 │ Prefork <span style="color:#666666;">.......</span> Disabled  PID <span style="color:#666666;">..............</span> 67271  │
-│                                      <span style="color:#8A8A8A;"><i>_Ignite 0.7.8</i></span> │
+│                                     <span style="color:#8A8A8A;"><i>_Ignite 0.8.17</i></span> │
 └─────────────────────────────────────────────────────┘
 </pre>
 </div>
@@ -34,7 +34,8 @@
 </p>
 
 <p align="center">
-  <a href="https://atomgit.com/Cinexus/ignite-cangjie">Репозиторий</a> ·
+  <a href="https://gitcode.com/cinyu/ignite-cangjie">GitCode</a> ·
+  <a href="https://github.com/Celading/Ignite">Зеркало GitHub</a> ·
   <a href="https://pkg.cangjie-lang.cn/package/ignite">Реестр пакетов</a>
 </p>
 
@@ -48,13 +49,19 @@ Cangjie — язык программирования от Huawei. **Ignite** �
 
 Мы считаем, что хороший фреймворк должен быть лёгким, как лист, и высекать искру, как кремень. **«叶» (лист)** — за подвижность, **«燧» (кремень)** — за воспламенение; так родилось имя **叶燧 (Ignite)**.
 
-## Текущее состояние (0.7.8)
+## Текущее состояние (0.8.17 Preview)
 
-- `0700` теперь является активной публичной и governance-линией: задача уже не только в добавлении возможностей, но и в том, чтобы текущий набор возможностей было легче передавать, аудировать и восстанавливать в облачных прогонах.
-- `H1` сейчас является ready-now intake-направлением: `hello / api / client / files` уже покрывают наиболее практичный first-run и основные payload/stream/client-сценарии.
-- `H2` по-прежнему остаётся guarded intake-направлением: есть smoke, guard и честно описанная writer/sendStream семантика, но Ignite не заявляет полное commodity-grade closure.
-- self-hosted `server-socket` runway уже получил более длинную parser/session/body/writer/runtime-experiment ladder, но это всё ещё runway/experiment truth, а не обещание немедленного default engine switch.
-- Для актуальной публичной базовой точки и шкалы версий используйте `manual/docs-md/README.md`, `CHANGELOG.MD` и `CHANGELOG-en.MD`.
+- HTTP/1.1 без TLS по умолчанию использует native H1 Ignite; доступен явный откат через `stdx-default`.
+- Native H1 client, WebSocket, SSE, потоковые ответы и лимит тела запроса подтверждены socket-тестами; обычный `app.ws(...)` использует реализацию Ignite при выбранном Native H1.
+- Native H1 Server/Client проверяют authority, request-target, framing, metadata, timeout и `Expect` до App dispatch или выдачи body; поддерживается 100-continue, а классифицированные ошибки получают фиксированные ответы без тела 400/408/414/417/431/505.
+- Native H2 server/client поддерживают ограниченное мультиплексирование, полный HPACK Huffman, ограниченную динамическую таблицу, восстановление flow control, параллельные cleartext/TLS stream lease и buffered/exact-length/unknown-length request stream; server по-прежнему требует явного cleartext prior-knowledge engine и не предоставляет H2 WebSocket.
+- Native H2 также покрывает bounded admission/deadline/priority, handler-time HEADERS/DATA, закрытие SSE, response transform и явный reconnect replay до response headers; это Preview, а не обещание production scheduling или автоматического retry.
+- HTTPS по умолчанию сохраняет стабильный stdx TLS; JinguiSSL native TLS/ALPN включается только экспериментально.
+- Native TLS client pool предоставляет ограниченный idle lifecycle и H1/H2 snapshot; native H1 показывает выбранный backend, причины fallback и счётчики соединений/запросов, а также подавляет ожидаемый шум timeout/reset.
+- SeaJson предоставляет путь `JsonWriterEncodable -> OutputStream`; обычный `ctx.json(String)` по-прежнему отправляет готовую строку.
+- Динамические gzip/deflate используют безопасные codec Ignite на Cangjie; Zstd и Brotli имеют отключённые по умолчанию RAW/RLE Preview, а статические `.zst/.br` файлы по-прежнему поддерживаются.
+
+Полные границы 0800 и варианты отката описаны в [документе 0800 Preview](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/ig0800-preview.md), а исполняемый путь Native H2 server/client — в [кратком руководстве Native H2](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/h2-quickstart-0800.md). Шкала публичных версий остаётся в `CHANGELOG.MD` и `CHANGELOG-en.MD`.
 
 ```
                 ┌─────────────────────────────────────────┐
@@ -87,16 +94,32 @@ Cangjie — язык программирования от Huawei. **Ignite** �
 
 ### Подключение зависимостей
 
-#### Добавление зависимости в `cangjie.toml`
+#### Выберите один источник в `cjpm.toml`
+
+Стабильный выпуск из центра пакетов:
 
 ```toml
-[package]
-..... # В группе зависимостей в [package] добавьте:
 [dependencies]
-    Ignite = { git = "https://gitcode.com/Cinyu/Ignite-cangjie" }
+ignite = "0.7.7"
 ```
 
-#### Использование реестра пакетов
+Ignite 0800 Preview из GitCode:
+
+```toml
+[dependencies]
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
+```
+
+Ignite 0800 Preview из GitHub:
+
+```toml
+[dependencies]
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+```
+
+Ключ пакета всегда пишется строчными буквами: `ignite`. Выберите только один источник. Обычному приложению достаточно объявить Ignite; `jinguissl`, `seajson` и `lisi` приходят как транзитивные зависимости. Объявляйте их напрямую только при сопровождении provider или осознанной фиксации исходной ревизии.
+
+#### Настройка реестра пакетов
 
 Создайте и настройте локально `cangjie-repo.toml` по образцу `cangjie-repo.toml.example`.
 
@@ -145,7 +168,7 @@ cjpm build
 | **HTTP-клиент** | Встроенный `RestClient` в стиле builder |
 | **JSON** | `ctx.jsonSerialize` / `ctx.jsonEncode`, опционально `Config.jsonEncoder`; `ignite.serializeJson` / `deserializeJson` |
 | **Файлы и Range** | `ctx.sendFile`, `ctx.download` (имя вложения), `ctx.sendFileRange` (HTTP Range 206/416) |
-| **Путь для больших тел** | `ctx.saveBodyToFile(path)` может сразу складывать большой request body на диск, не заставляя сначала прогонять его через полный in-memory кэш |
+| **Путь для больших тел** | `ctx.saveBodyToFile(path)` позволяет избежать дополнительного кэша Ctx; Native H1/H2 всё ещё буферизуют входящее тело до вызова обработчика |
 | **static / staticSpa** | `app.static(prefix, root)` — только статика; `app.staticSpa(prefix, root, indexFile)` — статика + откат на index для SPA |
 | **Корректное завершение** | Хук `onShutdown` для освобождения ресурсов |
 
@@ -247,7 +270,7 @@ ctx.setCookie("token", value,    // Set-Cookie
 )
 ```
 
-Для больших загрузок стоит предпочитать `ctx.saveBodyToFile(path)`, чтобы тело запроса сразу шло на диск, а не через `ctx.bodyBytes()`. Для больших ответов `ctx.sendStream(...)` уже покрыт реальными HTTP/1.1-регрессиями для `known-length`, `unknown-length` и `HEAD`; поведение многократной записи в HTTP/2 по-прежнему зависит от нижнего writer/TLS-маршрута, и README не должен выдавать это за уже закрытый вопрос.
+Для больших загрузок `ctx.saveBodyToFile(path)` позволяет не вызывать `ctx.bodyBytes()`, но Native H1/H2 уже буферизуют входящее тело до вызова обработчика. Учитывайте bodyLimit и параллелизм при расчёте памяти; сквозной потоковый ввод не гарантируется. Для больших ответов `ctx.sendStream(...)` уже покрыт реальными HTTP/1.1-регрессиями для `known-length`, `unknown-length` и `HEAD`; поведение многократной записи в HTTP/2 по-прежнему зависит от нижнего writer/TLS-маршрута, и README не должен выдавать это за уже закрытый вопрос.
 
 Для request-scoped состояния можно по-прежнему использовать строковые `ctx.setLocal(...)` / `ctx.getLocal(...)`, а если middleware или route нужен typed value, теперь доступны `ctx.setLocalValue(...)` / `ctx.getLocalValue<T>(...)`.
 
@@ -628,7 +651,7 @@ let app = App(config: Config(
 app.listen("0.0.0.0", 443)
 ```
 
-**HTTP/2:** при включённом TLS сервер согласует `h2`. Проверка: `curl -sI --http2 https://localhost:3443/`.
+**HTTP/2:** стабильный stdx HTTPS-маршрут может согласовать `h2`; проверка: `curl -sI --http2 https://localhost:3443/`. Это не Native H2 ServerEngine Ignite: он сейчас принимает только cleartext prior knowledge.
 
 `enableTlsPrecheck` можно отключить (`false`) для отката на текущий путь "только default TLS build". Рекомендуется только для аварийной диагностики.
 
@@ -739,21 +762,30 @@ ignite/
 
 ## Поддерживаемые платформы
 
-| ОС / Платформа | Архитектура / линия | Статус | Примечание |
-|:---|:---|:---:|:---|
-| macOS | aarch64 (Apple Silicon) | ✅ | Одна из основных линий разработки |
-| macOS | x86_64 (Intel) | ✅ | Поддерживается |
-| Linux | x86_64 | ✅ | Общая линия GNU/Linux |
-| Linux | aarch64 | ✅ | Общая линия GNU/Linux |
-| EulerOS | Taishan | ✅ | Ведётся отдельно от общей Linux ARM линии |
-| EulerOS | x86_64 | ✅ | Отдельная линия дистрибутива |
-| Windows | x86_64 | ✅ | Базовая линия совместимости Windows |
-| OpenHarmony | aarch64 | ✅ | Публичная линия совместимости OHOS |
-| OpenHarmony | x86_64 | ✅ | Прошёл сертификацию |
-| HarmonyOS | arm64 | ✅ | Линия развёртывания на устройствах |
-| LoongArch | LoongArch64 | Планируется | Резерв для следующего этапа расширения |
+Статус ниже описывает доказательства, которыми репозиторий располагает сейчас.
+Наличие target в `cjpm.toml` само по себе не доказывает сборку, тестирование,
+упаковку, установку или сертификацию устройства. В текущую подтверждённую
+область IG0900 входят macOS arm64 и Windows 10 x64 с Cangjie 1.1.3 /
+stdx 1.1.3.1. Для остальных target действуют границы из таблицы.
 
-> Примечание: `cjpm.toml` отражает базовые target'ы, объявленные в репозитории; матрица также фиксирует линии проектной валидации и сертификации.
+| ОС / Платформа | Архитектура / target | Текущее подтверждение | Граница утверждения |
+|:---|:---|:---:|:---|
+| macOS | aarch64 / `aarch64-apple-darwin` | Проверено на текущем хосте | Сборка/тесты текущего хоста; без сертификации установщика |
+| macOS | x86_64 / `x86_64-apple-darwin` | Вне подтверждённой области IG0900 | Target сохранён для экспериментов; на текущем хосте нет соответствующих stdx/runtime |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | Собран базовый релиз 0.8.17; IG0900 не подтверждён | Точный повтор 1.1.3 остановлен ограничением ресурсов хоста; target остаётся экспериментальным |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | Вне подтверждённой области IG0900 | Target сохранён для экспериментов; на текущем хосте нет соответствующих stdx/runtime |
+| EulerOS | Taishan / x86_64 | Вне подтверждённой области IG0900 | Использование GNU/Linux target не является сертификацией дистрибутива |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Нативная проверка Windows 10 пройдена | Cangjie 1.1.3 / stdx 1.1.3.1; 1764 теста и сборка независимого потребителя исходников библиотеки; без подтверждения Windows 11, ARM, установщика или приложения без runtime |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | Вне подтверждённой области IG0900 | Target сохранён для экспериментов; нет OHOS SDK/sysroot, нативного доказательства и владельца downstream-приложения |
+| OpenHarmony | x86_64 | Сейчас не поддерживается | Target не объявлен, подтверждение отсутствует |
+| HarmonyOS | интеграция arm64-приложения | Вне подтверждённой области IG0900 | Ignite — библиотека; нет downstream HAP/HSP/HAR, подписи, установки или запуска |
+| LoongArch | LoongArch64 | Сейчас не поддерживается / планируется | Нет текущего target и build-отчёта |
+
+«Вне подтверждённой области» не является окончательным отказом. Платформу
+можно пересмотреть после появления нативных build/test, проекции пакета,
+downstream-consumer и сведений об окружении. Подпись, установка, запуск и
+device-отчёт нужны только для реального downstream-приложения;
+`not-applicable` не считается успешным прохождением.
 
 ## Проекты (叶燧星火)
 
@@ -772,7 +804,7 @@ ignite/
 ### С чего начать в текущем выпуске
 
 - Начните с `manual/samples/hello`, если хотите пройти первый запуск примерно за 10 секунд.
-- Затем откройте `manual/samples/api`, чтобы посмотреть маршрутизацию, JSON, CRUD-поток и `bindJsonOr400`.
+- Затем откройте `manual/samples/api`, чтобы посмотреть маршрутизацию, JSON и CRUD-поток. Этот пример читает `?title=` из query string; `bindJsonOr400` — возможность фреймворка, описанная в разделе *Request bind & validate* выше и в `manual/docs-md/api.md`, и в этом примере она не используется.
 - После этого откройте `manual/samples/swagger`, чтобы увидеть Swagger-метаданные, семантику первой проверки и `kmode` в одной связке.
 - После этого попробуйте `manual/samples/client`, если нужен полный Server/Client round trip с encrypted JSON, multipart и builder-style запросами.
 
@@ -800,6 +832,17 @@ ignite/
 ## Заметка для сопровождающих
 
 - **Версия:** Единственный источник истины — `[package].version` в `cjpm.toml` (версия в баннере читается из метаданных пакета на этапе компиляции).
+
+## Управление окружением stdx через HapCLI
+
+Ignite 0800 всё ещё имеет явные требования к runtime stdx и платформенной линковке. Если HapCLI установлен, сначала проверьте расположение SDK/stdx, затем собирайте проект с тем же target, не формируя пути к статическим библиотекам вручную:
+
+```bash
+hap doctor stdx --project . --target aarch64-apple-darwin
+hap build --project . --target aarch64-apple-darwin
+```
+
+Для других платформ используйте `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-w64-mingw32` или `aarch64-linux-ohos`. HapCLI пока является Preview-инструментом; входная точка: [cli.hap.pub](https://cli.hap.pub). Он отвечает за диагностику окружения и запуск сборки, но не означает, что Ignite уже не зависит от stdx.
 
 ## Лицензия
 

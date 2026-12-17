@@ -1,15 +1,70 @@
 package ignite.middleware
 
-import ignite.{Handler, Ctx}
-import stdx.net.http.{ClientBuilder, HttpHeaders, HttpRequestBuilder, HttpResponse}
+import ignite.{
+    Handler,
+    Ctx,
+    IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY,
+    IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY,
+    IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY,
+    IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY,
+    IGNITE_IO_DRIVER_RISK_LEVEL_LOCAL_KEY,
+    IGNITE_IO_DRIVER_RUNTIME_LIMITATIONS_LOCAL_KEY,
+    IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY,
+    IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY,
+    IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY
+}
+import ignite.api2
+import stdx.net.http.{Client, ClientBuilder, HttpHeaders, HttpRequestBuilder, HttpResponse}
 import stdx.net.tls.TlsClientConfig
 import std.collection.ArrayList
 import std.env.getVariable
 import std.fs.{Directory, File, OpenMode, Path, exists, removeIfExists}
 import std.io.InputStream
-import std.random.Random
-import std.time.DateTime
+import std.sync.Mutex
 import ignite.security as security
+
+let _proxyIoDriverProbeCatalog = ProxyIoDriverProbeCatalog()
+
+class ProxyIoDriverProbeCatalog {
+    let _requestUpload = buildProxyIoDriverProbeReport("proxy-request-upload", true)
+    let _downstream = buildProxyIoDriverProbeReport("proxy-downstream", true)
+    let _localError = buildProxyIoDriverProbeReport("proxy-local-error-response", false)
+
+    func reportFor(transferShape: String, requiresKernelCopy: Bool): api2.IoDriverProbeReport {
+        if (transferShape == "proxy-request-upload" && requiresKernelCopy) {
+            return _requestUpload
+        }
+        if (transferShape == "proxy-downstream" && requiresKernelCopy) {
+            return _downstream
+        }
+        if (transferShape == "proxy-local-error-response" && !requiresKernelCopy) {
+            return _localError
+        }
+        buildProxyIoDriverProbeReport(transferShape, requiresKernelCopy)
+    }
+}
+
+func buildProxyIoDriverProbeReport(
+    transferShape: String,
+    requiresKernelCopy: Bool
+): api2.IoDriverProbeReport {
+    api2.buildIoDriverProbeReport(
+        api2.IoDriverPolicyRequest(
+            "http-proxy",
+            "sequential",
+            transferShape,
+            requiresKernelCopy,
+            false,
+            false,
+            false,
+            false,
+            "",
+            false,
+            1,
+            "ignite-proxy-runtime"
+        )
+    )
+}
 
 public let IGNITE_PROXY_REQUEST_BODY_MODE_LOCAL_KEY: String = "__ignite_proxy_request_body_mode"
 public let IGNITE_PROXY_REQUEST_BODY_BYTES_LOCAL_KEY: String = "__ignite_proxy_request_body_bytes"
@@ -67,14 +122,189 @@ class ProxyBufferedBodyTooLargeException <: Exception {
     }
 }
 
-public func proxyMiddleware(config: ProxyConfig): Handler {
-    let builder = ClientBuilder()
-        .readTimeout(config.timeout)
-        .writeTimeout(config.timeout)
-    if (let Some(tc) <- config.tlsConfig) {
-        builder.tlsConfig(tc)
+class ProxyResponseView {
+    let status: UInt16
+    let headerFields: Array<(String, String)>
+    let body: InputStream
+    let bodySize: ?Int64
+
+    init(
+        status: UInt16,
+        headerFields: Array<(String, String)>,
+        body: InputStream,
+        bodySize: ?Int64
+    ) {
+        this.status = status
+        this.headerFields = headerFields
+        this.body = body
+        this.bodySize = bodySize
     }
-    let client = builder.build()
+}
+
+class ProxyRequestView {
+    let method: String
+    let url: String
+    let headerFields: ArrayList<(String, String)>
+    var bodyBytes: ?Array<UInt8>
+    var bodyStream: ?InputStream
+
+    init(method: String, url: String, headerFields: ArrayList<(String, String)>) {
+        this.method = method
+        this.url = url
+        this.headerFields = headerFields
+        bodyBytes = None
+        bodyStream = None
+    }
+
+    func addHeader(name: String, value: String): Unit {
+        headerFields.add((name, value))
+    }
+
+    func setBodyBytes(body: Array<UInt8>): Unit {
+        bodyBytes = Some(body)
+        bodyStream = None
+    }
+
+    func setBodyStream(body: InputStream): Unit {
+        bodyBytes = None
+        bodyStream = Some(body)
+    }
+}
+
+class StdxProxyClientProviderAdapter {
+    let _builder: ClientBuilder
+    let _mutex = Mutex()
+    var _client: ?Client = None
+    var _materializationCount: Int64 = 0
+
+    init(config: ProxyConfig) {
+        let builder = ClientBuilder()
+            .readTimeout(config.timeout)
+            .writeTimeout(config.timeout)
+        if (let Some(tc) <- config.tlsConfig) {
+            builder.tlsConfig(tc)
+        }
+        _builder = builder
+    }
+
+    func client(): Client {
+        var selected: ?Client = None
+        synchronized(_mutex) {
+            match (_client) {
+                case Some(existing) => selected = Some(existing)
+                case None =>
+                    let created = _builder.build()
+                    _client = Some(created)
+                    _materializationCount += 1
+                    selected = Some(created)
+            }
+        }
+        match (selected) {
+            case Some(existing) => existing
+            case None => throw Exception("proxy stdx client provider did not materialize a client")
+        }
+    }
+
+    func materializationCount(): Int64 {
+        synchronized(_mutex) {
+            _materializationCount
+        }
+    }
+
+    func send(request: ProxyRequestView): ProxyResponseView {
+        let headers = HttpHeaders()
+        for ((name, value) in request.headerFields) {
+            headers.add(name, value)
+        }
+        let builder = HttpRequestBuilder()
+            .method(request.method)
+            .url(request.url)
+            .addHeaders(headers)
+        match (request.bodyBytes) {
+            case Some(body) => builder.body(body)
+            case None =>
+                if (let Some(body) <- request.bodyStream) {
+                    builder.body(body)
+                }
+        }
+        adaptStdxProxyResponse(client().send(builder.build()))
+    }
+}
+
+func adaptStdxProxyResponse(resp: HttpResponse): ProxyResponseView {
+    let fields = ArrayList<(String, String)>()
+    for ((name, values) in resp.headers) {
+        for (value in values) {
+            fields.add((name, value))
+        }
+    }
+    var framed = resp.bodySize.isSome()
+    for ((name, value) in fields) {
+        if (name.toAsciiLower() == "transfer-encoding") {
+            for (token in value.split(",")) {
+                if (token.trimAscii().toAsciiLower() == "chunked") {
+                    framed = true
+                }
+            }
+        }
+    }
+    let body = StdxProxyResponseBodyStream(resp.body, resp.bodySize, !framed)
+    ProxyResponseView(resp.status, fields.toArray(), body, resp.bodySize)
+}
+
+// stdx returns a framed HTTP/1 connection to its pool at body completion.
+// Closing that raw body afterwards can close the next borrower's connection.
+class StdxProxyResponseBodyStream <: InputStream & Resource {
+    let source: InputStream
+    let expectedBytes: ?Int64
+    let closeAfterEof: Bool
+    var consumed: Int64 = 0
+    var complete: Bool
+    var closed = false
+
+    init(source: InputStream, expectedBytes: ?Int64, closeAfterEof: Bool) {
+        this.source = source
+        this.expectedBytes = expectedBytes
+        this.closeAfterEof = closeAfterEof
+        this.complete = expectedBytes == Some(0)
+    }
+
+    public override func read(buffer: Array<Byte>): Int64 {
+        if (closed || complete || buffer.size == 0) { return 0 }
+        try {
+            let count = source.read(buffer)
+            consumed += count
+            match (expectedBytes) {
+                case Some(size) => complete = consumed >= size
+                case None => complete = count == 0
+            }
+            count
+        } catch (e: Exception) {
+            try { close() } catch (_: Exception) {}
+            throw e
+        }
+    }
+
+    public func close(): Unit {
+        if (closed) { return }
+        closed = true
+        if (!complete || closeAfterEof) {
+            match (source) {
+                case resource: Resource => resource.close()
+                case _ => ()
+            }
+        }
+    }
+
+    public func isClosed(): Bool { closed }
+}
+
+public func proxyMiddleware(config: ProxyConfig): Handler {
+    // A Handler value can be mounted into more than one App. Binding this
+    // shared provider to the first request's App.onShutdown would let one App
+    // close a Client still used by another. Keep Handler-lifetime ownership
+    // until a multi-App-safe public lifecycle contract exists.
+    let clientProvider = StdxProxyClientProviderAdapter(config)
 
     { ctx: Ctx =>
         var targetPath = ctx.path
@@ -89,15 +319,11 @@ public func proxyMiddleware(config: ProxyConfig): Handler {
             if (let Some(option) <- config.x509Verify) {
                 security.verifyX509Target(option, targetUrl, source: "ignite/proxy")
             }
-            let reqBuilder = HttpRequestBuilder()
-                .method(ctx.method)
-                .url(targetUrl)
-            let outboundHeaders = buildProxyRequestHeaders(ctx)
-            let bodyAttachment = attachProxyRequestBody(reqBuilder, outboundHeaders, ctx, targetUrl, config)
-            reqBuilder.addHeaders(outboundHeaders)
+            let outboundRequest = buildProxyRequestView(ctx, targetUrl)
+            let bodyAttachment = attachProxyRequestBody(outboundRequest, ctx, config)
 
             try {
-                let resp = client.send(reqBuilder.build())
+                let resp = clientProvider.send(outboundRequest)
                 relayProxyResponse(ctx, resp)
             } finally {
                 closeProxyRequestBodyAttachment(bodyAttachment)
@@ -139,46 +365,43 @@ public func proxyObserveHeaderMiddleware(): Handler {
     }
 }
 
-func buildProxyRequestHeaders(ctx: Ctx): HttpHeaders {
+func buildProxyRequestView(ctx: Ctx, targetUrl: String): ProxyRequestView {
     let carrier = ctx.currentRequestCarrier()
-    let headers = HttpHeaders()
-    let requestHeaders = carrier.requestHeaders()
-    let connectionTokens = parseConnectionHeaderTokens(requestHeaders)
-    for ((name, values) in requestHeaders) {
+    let fields = ArrayList<(String, String)>()
+    let requestHeaderFields = carrier.requestHeaderFields()
+    let connectionTokens = parseConnectionHeaderFieldTokens(requestHeaderFields)
+    for ((name, value) in requestHeaderFields) {
         if (shouldSkipProxyRequestHeader(name, connectionTokens)) {
             continue
         }
-        for (value in values) {
-            headers.add(name, value)
-        }
+        fields.add((name, value))
     }
 
-    headers.add("x-forwarded-for", appendForwardedFor(ctx.header("x-forwarded-for") ?? "", ctx.ip))
+    fields.add(("x-forwarded-for", appendForwardedFor(ctx.header("x-forwarded-for") ?? "", ctx.ip)))
     let host = ctx.header("host") ?? ""
     if (host.trimAscii().size > 0) {
-        headers.add("x-forwarded-host", host)
+        fields.add(("x-forwarded-host", host))
     }
     if (let Some(proto) <- ctx.header("x-forwarded-proto")) {
         if (proto.trimAscii().size > 0) {
-            headers.add("x-forwarded-proto", proto)
+            fields.add(("x-forwarded-proto", proto))
         }
     }
-    headers
+    ProxyRequestView(ctx.method, targetUrl, fields)
 }
 
 func attachProxyRequestBody(
-    reqBuilder: HttpRequestBuilder,
-    headers: HttpHeaders,
+    request: ProxyRequestView,
     ctx: Ctx,
-    targetUrl: String,
     config: ProxyConfig
 ): ?ProxyRequestBodyAttachment {
     if (let Some(cached) <- ctx.cachedBodyBytes()) {
         if (cached.size > 0 || shouldForwardRequestBody(ctx)) {
             recordProxyRequestBodyMode(ctx, "cached-body")
             recordProxyRequestBodyBytes(ctx, cached.size)
-            headers.add("content-length", cached.size.toString())
-            reqBuilder.body(cached)
+            recordProxyRequestUploadIoDriverProbe(ctx)
+            request.addHeader("content-length", cached.size.toString())
+            request.setBodyBytes(cached)
         } else {
             recordProxyRequestBodyMode(ctx, "skipped")
         }
@@ -191,8 +414,9 @@ func attachProxyRequestBody(
             if (size > 0 || shouldForwardRequestBody(ctx)) {
                 recordProxyRequestBodyMode(ctx, "known-length-stream")
                 recordProxyRequestBodyBytes(ctx, size)
-                headers.add("content-length", size.toString())
-                reqBuilder.body(carrier.requestBodyStream())
+                recordProxyRequestUploadIoDriverProbe(ctx)
+                request.addHeader("content-length", size.toString())
+                request.setBodyStream(carrier.requestBodyStream())
             } else {
                 recordProxyRequestBodyMode(ctx, "skipped")
             }
@@ -202,20 +426,13 @@ func attachProxyRequestBody(
                 recordProxyRequestBodyMode(ctx, "skipped")
                 return None
             }
-            if (shouldProxyBufferUnknownLengthBodyToFile(targetUrl, config)) {
-                return attachBufferedProxyRequestBody(reqBuilder, headers, ctx, config)
+            if (shouldProxyBufferUnknownLengthBodyToFile(config)) {
+                return attachBufferedProxyRequestBody(request, ctx, config)
             }
-            if (proxyTargetScheme(targetUrl) == "http") {
-                recordProxyRequestBodyMode(ctx, "chunked-stream")
-                headers.add("transfer-encoding", "chunked")
-                reqBuilder.body(carrier.requestBodyStream())
-            } else {
-                let buffered = ctx.bodyBytes()
-                recordProxyRequestBodyMode(ctx, "memory-buffered")
-                recordProxyRequestBodyBytes(ctx, buffered.size)
-                headers.add("content-length", buffered.size.toString())
-                reqBuilder.body(buffered)
-            }
+            recordProxyRequestBodyMode(ctx, "chunked-stream")
+            recordProxyRequestUploadIoDriverProbe(ctx)
+            request.addHeader("transfer-encoding", "chunked")
+            request.setBodyStream(carrier.requestBodyStream())
             None
     }
 }
@@ -231,8 +448,7 @@ class ProxyRequestBodyAttachment {
 }
 
 func attachBufferedProxyRequestBody(
-    reqBuilder: HttpRequestBuilder,
-    headers: HttpHeaders,
+    request: ProxyRequestView,
     ctx: Ctx,
     config: ProxyConfig
 ): ProxyRequestBodyAttachment {
@@ -244,9 +460,10 @@ func attachBufferedProxyRequestBody(
     )
     recordProxyRequestBodyMode(ctx, "temp-file-buffered")
     recordProxyRequestBodyBytes(ctx, saved)
-    headers.add("content-length", saved.toString())
+    recordProxyRequestUploadIoDriverProbe(ctx)
+    request.addHeader("content-length", saved.toString())
     let replayFile = File(tempPath, OpenMode.Read)
-    reqBuilder.body(replayFile)
+    request.setBodyStream(replayFile)
     ProxyRequestBodyAttachment(replayFile: replayFile, tempPath: tempPath)
 }
 
@@ -339,6 +556,7 @@ func sendObservedProxyStringResponse(ctx: Ctx, status: UInt16, body: String): Un
     recordProxyResponseBodyBytes(ctx, size)
     recordProxyDownstreamBodyMode(ctx, "known-length-stream")
     recordProxyDownstreamBodyBytes(ctx, size)
+    recordProxyLocalErrorResponseIoDriverProbe(ctx)
     ctx.status(status).sendString(body)
 }
 
@@ -350,26 +568,15 @@ func emitProxyObserveHeader(ctx: Ctx, localKey: String, headerName: String): Uni
     let _ = ctx.setHeader(headerName, value)
 }
 
-func shouldProxyBufferUnknownLengthBodyToFile(targetUrl: String, config: ProxyConfig): Bool {
-    if (config.bufferUnknownLengthBodyToFile) {
-        return true
-    }
-    proxyTargetScheme(targetUrl) != "http"
+func shouldProxyBufferUnknownLengthBodyToFile(config: ProxyConfig): Bool {
+    config.bufferUnknownLengthBodyToFile
 }
 
 func buildProxyTempBodyPath(baseDir: String): String {
     let normalizedDir = normalizeProxyTempDir(baseDir)
     ensureProxyTempDirExists(normalizedDir)
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let rng = Random()
-    var suffix = ""
-    let hex = "0123456789abcdef".toRuneArray()
-    var i: Int64 = 0
-    while (i < 12) {
-        suffix += hex[Int64(rng.nextUInt64() % 16)].toString()
-        i += 1
-    }
-    Path(normalizedDir).join("ignite-proxy-body-${nowMs}-${suffix}.tmp").toString()
+    let suffix = security.randomHex(32)
+    Path(normalizedDir).join("ignite-proxy-body-${suffix}.tmp").toString()
 }
 
 func ensureProxyTempDirExists(path: String): Unit {
@@ -412,19 +619,112 @@ func detectDefaultProxyTempDir(): String {
     "/tmp"
 }
 
-func relayProxyResponse(ctx: Ctx, resp: HttpResponse): Unit {
+func relayProxyResponse(ctx: Ctx, resp: ProxyResponseView): Unit {
     let carrier = ctx.currentRequestCarrier()
     observeProxyResponseBody(ctx, resp)
     observeProxyDownstreamBody(ctx, resp)
     _ = ctx.status(resp.status)
-    carrier.addResponseHeaders(buildProxyResponseHeaders(ctx, resp))
+    for ((name, value) in buildProxyResponseHeaderFields(ctx, resp)) {
+        carrier.addResponseHeader(name, value)
+    }
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
         return
     }
+    recordProxyIoDriverProbe(ctx, "proxy-downstream")
     carrier.attachResponseBodyStream(resp.body)
 }
 
-func observeProxyResponseBody(ctx: Ctx, resp: HttpResponse): Unit {
+func recordProxyIoDriverProbe(ctx: Ctx, transferShape: String): Unit {
+    let report = _proxyIoDriverProbeCatalog.reportFor(transferShape, true)
+    ctx.setLocal(IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY, report.decision.selectedDriver)
+    ctx.setLocal(IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY, report.decision.publicPath)
+    ctx.setLocal(IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY, transferShape)
+    if (!ctx.app().config.enableIoDriverRequestDiagnostics) {
+        return
+    }
+    ctx.setLocal(IGNITE_IO_DRIVER_RISK_LEVEL_LOCAL_KEY, report.decision.riskLevel)
+    ctx.setLocal(IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY, report.benchmarkRequired.toString())
+    ctx.setLocal(IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY, report.canClaimZeroCopy.toString())
+    ctx.setLocal(
+        IGNITE_IO_DRIVER_RUNTIME_LIMITATIONS_LOCAL_KEY,
+        joinProxyIoDriverLocalValues(report.runtimeLimitations)
+    )
+    appendProxyIoDriverEvent(ctx, transferShape, report)
+}
+
+func recordProxyRequestUploadIoDriverProbe(ctx: Ctx): Unit {
+    recordProxyIoDriverProbe(ctx, "proxy-request-upload")
+}
+
+func recordProxyLocalErrorResponseIoDriverProbe(ctx: Ctx): Unit {
+    let report = _proxyIoDriverProbeCatalog.reportFor(
+        "proxy-local-error-response",
+        false
+    )
+    ctx.setLocal(IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY, report.decision.selectedDriver)
+    ctx.setLocal(IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY, report.decision.publicPath)
+    ctx.setLocal(IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY, "proxy-local-error-response")
+    if (!ctx.app().config.enableIoDriverRequestDiagnostics) {
+        return
+    }
+    ctx.setLocal(IGNITE_IO_DRIVER_RISK_LEVEL_LOCAL_KEY, report.decision.riskLevel)
+    ctx.setLocal(IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY, report.benchmarkRequired.toString())
+    ctx.setLocal(IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY, report.canClaimZeroCopy.toString())
+    ctx.setLocal(
+        IGNITE_IO_DRIVER_RUNTIME_LIMITATIONS_LOCAL_KEY,
+        joinProxyIoDriverLocalValues(report.runtimeLimitations)
+    )
+    appendProxyIoDriverEvent(ctx, "proxy-local-error-response", report)
+}
+
+func appendProxyIoDriverEvent(ctx: Ctx, transferShape: String, report: api2.IoDriverProbeReport): Unit {
+    let event = buildProxyIoDriverEvent(transferShape, report)
+    appendProxyIoDriverEventLogText(ctx, event)
+    appendProxyIoDriverEventListValue(ctx, event)
+}
+
+func appendProxyIoDriverEventLogText(ctx: Ctx, event: String): Unit {
+    let existing = ctx.getLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY) ?? ""
+    if (existing.trimAscii().size == 0) {
+        ctx.setLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY, event)
+        return
+    }
+    ctx.setLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY, "${existing}||${event}")
+}
+
+func appendProxyIoDriverEventListValue(ctx: Ctx, event: String): Unit {
+    match (ctx.getLocalValue<ArrayList<String>>(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY)) {
+        case Some(events) =>
+            events.add(event)
+            ctx.setLocalValue(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY, events)
+        case None =>
+            let events = ArrayList<String>()
+            events.add(event)
+            ctx.setLocalValue(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY, events)
+    }
+}
+
+func buildProxyIoDriverEvent(transferShape: String, report: api2.IoDriverProbeReport): String {
+    "shape=${transferShape},driver=${report.decision.selectedDriver},path=${report.decision.publicPath},zeroCopy=${report.canClaimZeroCopy},benchmark=${report.benchmarkRequired}"
+}
+
+func joinProxyIoDriverLocalValues(values: Array<String>): String {
+    if (values.size == 0) {
+        return ""
+    }
+    var out = ""
+    var first = true
+    for (value in values) {
+        if (!first) {
+            out += ","
+        }
+        first = false
+        out += value
+    }
+    out
+}
+
+func observeProxyResponseBody(ctx: Ctx, resp: ProxyResponseView): Unit {
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
         recordProxyResponseBodyMode(ctx, "bodyless")
         recordProxyResponseBodyBytes(ctx, 0)
@@ -440,7 +740,7 @@ func observeProxyResponseBody(ctx: Ctx, resp: HttpResponse): Unit {
     }
 }
 
-func observeProxyDownstreamBody(ctx: Ctx, resp: HttpResponse): Unit {
+func observeProxyDownstreamBody(ctx: Ctx, resp: ProxyResponseView): Unit {
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
         recordProxyDownstreamBodyMode(ctx, "bodyless")
         recordProxyDownstreamBodyBytes(ctx, 0)
@@ -460,36 +760,37 @@ func observeProxyDownstreamBody(ctx: Ctx, resp: HttpResponse): Unit {
     }
 }
 
-func buildProxyResponseHeaders(ctx: Ctx, resp: HttpResponse): HttpHeaders {
-    let headers = HttpHeaders()
-    let connectionTokens = parseConnectionHeaderTokens(resp.headers)
-    for ((name, values) in resp.headers) {
+func buildProxyResponseHeaderFields(
+    ctx: Ctx,
+    resp: ProxyResponseView
+): Array<(String, String)> {
+    let fields = ArrayList<(String, String)>()
+    let connectionTokens = parseConnectionHeaderFieldTokens(resp.headerFields)
+    for ((name, value) in resp.headerFields) {
         if (shouldSkipProxyResponseHeader(name, connectionTokens)) {
             continue
         }
-        for (value in values) {
-            headers.add(name, value)
-        }
+        fields.add((name, value))
     }
 
     if (proxyResponseMustBeBodyless(ctx.method, resp.status)) {
-        if (let Some(contentLength) <- resp.headers.getFirst("content-length")) {
+        if (let Some(contentLength) <- firstProxyHeaderFieldValue(resp.headerFields, "content-length")) {
             if (contentLength.trimAscii().size > 0) {
-                headers.add("content-length", contentLength)
+                fields.add(("content-length", contentLength))
             }
         }
-        return headers
+        return fields.toArray()
     }
 
     match (resp.bodySize) {
         case Some(size) =>
-            headers.add("content-length", size.toString())
+            fields.add(("content-length", size.toString()))
         case None =>
             if (!isHttp2Protocol(ctx.protocol)) {
-                headers.add("transfer-encoding", "chunked")
+                fields.add(("transfer-encoding", "chunked"))
             }
     }
-    headers
+    fields.toArray()
 }
 
 func shouldForwardRequestBody(ctx: Ctx): Bool {
@@ -528,9 +829,14 @@ func shouldSkipProxyResponseHeader(name: String, connectionTokens: ArrayList<Str
     containsHeaderName(connectionTokens, normalized)
 }
 
-func parseConnectionHeaderTokens(headers: HttpHeaders): ArrayList<String> {
+func parseConnectionHeaderFieldTokens(
+    fields: Array<(String, String)>
+): ArrayList<String> {
     let tokens = ArrayList<String>()
-    for (value in headers.get("connection")) {
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() != "connection") {
+            continue
+        }
         for (part in value.split(",")) {
             let token = part.trimAscii().toAsciiLower()
             if (token.size == 0) {
@@ -542,6 +848,19 @@ func parseConnectionHeaderTokens(headers: HttpHeaders): ArrayList<String> {
         }
     }
     tokens
+}
+
+func firstProxyHeaderFieldValue(
+    fields: Array<(String, String)>,
+    targetName: String
+): ?String {
+    let normalizedTarget = targetName.trimAscii().toAsciiLower()
+    for ((name, value) in fields) {
+        if (name.trimAscii().toAsciiLower() == normalizedTarget) {
+            return Some(value)
+        }
+    }
+    None
 }
 
 func containsHeaderName(values: ArrayList<String>, target: String): Bool {

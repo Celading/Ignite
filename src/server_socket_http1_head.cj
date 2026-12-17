@@ -8,6 +8,8 @@ public enum SocketHttp11HeadErrorCode <: Equatable<SocketHttp11HeadErrorCode> & 
     | UnsupportedVersion
     | MalformedHeader
     | InvalidHeaderName
+    | RequestTargetTooLong
+    | HeaderFieldsTooLarge
 
     public operator func ==(right: SocketHttp11HeadErrorCode): Bool {
         ordinalValue() == right.ordinalValue()
@@ -24,6 +26,8 @@ public enum SocketHttp11HeadErrorCode <: Equatable<SocketHttp11HeadErrorCode> & 
             case UnsupportedVersion => 2
             case MalformedHeader => 3
             case InvalidHeaderName => 4
+            case RequestTargetTooLong => 5
+            case HeaderFieldsTooLarge => 6
         }
     }
 
@@ -34,6 +38,8 @@ public enum SocketHttp11HeadErrorCode <: Equatable<SocketHttp11HeadErrorCode> & 
             case UnsupportedVersion => "UNSUPPORTED_VERSION"
             case MalformedHeader => "MALFORMED_HEADER"
             case InvalidHeaderName => "INVALID_HEADER_NAME"
+            case RequestTargetTooLong => "REQUEST_TARGET_TOO_LONG"
+            case HeaderFieldsTooLarge => "HEADER_FIELDS_TOO_LARGE"
         }
     }
 }
@@ -115,55 +121,62 @@ public func tryParseSocketHttp11RequestHead(
     if (headStart < 0) {
         if (bytes.size > option.maxHeaderBytes) {
             throw SocketHttp11HeadException(
-                SocketHttp11HeadErrorCode.LimitExceeded,
+                SocketHttp11HeadErrorCode.HeaderFieldsTooLarge,
                 "HTTP/1.1 request head exceeds configured byte limit before terminator"
             )
         }
         return None
     }
 
-    let consumedBytes = headStart + 4
-    if (consumedBytes > option.maxHeaderBytes) {
-        throw SocketHttp11HeadException(
-            SocketHttp11HeadErrorCode.LimitExceeded,
-            "HTTP/1.1 request head exceeds configured byte limit"
-        )
-    }
-
     let headText = decodeSocketHttp11HeadText(bytes, headStart)
-    let lines = headText.split("\r\n")
-    if (lines.size == 0) {
-        throw SocketHttp11HeadException(
-            SocketHttp11HeadErrorCode.MalformedRequestLine,
-            "missing HTTP/1.1 request line"
-        )
-    }
-
-    let requestLine = lines[0]
-    if (requestLine.size == 0) {
+    let requestLineEnd = findSocketHttp11LineEnd(headText, 0)
+    if (requestLineEnd == 0) {
         throw SocketHttp11HeadException(
             SocketHttp11HeadErrorCode.MalformedRequestLine,
             "empty HTTP/1.1 request line"
         )
     }
-    if (requestLine.size > option.maxRequestLineBytes) {
+    if (requestLineEnd > option.maxRequestLineBytes) {
         throw SocketHttp11HeadException(
-            SocketHttp11HeadErrorCode.LimitExceeded,
+            SocketHttp11HeadErrorCode.RequestTargetTooLong,
             "HTTP/1.1 request line exceeds configured byte limit"
         )
     }
 
-    let requestLineParts = requestLine.split(" ")
-    if (requestLineParts.size != 3) {
+    let consumedBytes = headStart + 4
+    if (consumedBytes > option.maxHeaderBytes) {
+        throw SocketHttp11HeadException(
+            SocketHttp11HeadErrorCode.HeaderFieldsTooLarge,
+            "HTTP/1.1 request head exceeds configured byte limit"
+        )
+    }
+
+    let firstSpace = findSocketHttp11Byte(headText, UInt8(32), 0, requestLineEnd)
+    let secondSpace = if (firstSpace >= 0) {
+        findSocketHttp11Byte(headText, UInt8(32), firstSpace + 1, requestLineEnd)
+    } else {
+        -1
+    }
+    let thirdSpace = if (secondSpace >= 0) {
+        findSocketHttp11Byte(headText, UInt8(32), secondSpace + 1, requestLineEnd)
+    } else {
+        -1
+    }
+    if (
+        firstSpace <= 0 ||
+        secondSpace <= firstSpace + 1 ||
+        secondSpace >= requestLineEnd - 1 ||
+        thirdSpace >= 0
+    ) {
         throw SocketHttp11HeadException(
             SocketHttp11HeadErrorCode.MalformedRequestLine,
             "HTTP/1.1 request line must contain method, target, and version"
         )
     }
 
-    let method = requestLineParts[0]
-    let target = requestLineParts[1]
-    let version = requestLineParts[2]
+    let method = headText[..firstSpace]
+    let target = headText[firstSpace + 1..secondSpace]
+    let version = headText[secondSpace + 1..requestLineEnd]
     let validMethod = isSocketHttp11Token(method)
     if (method.size == 0 || target.size == 0 || !validMethod) {
         throw SocketHttp11HeadException(
@@ -179,9 +192,10 @@ public func tryParseSocketHttp11RequestHead(
     }
 
     let headers = ArrayList<SocketHttp11Header>()
-    for (i in 1..lines.size) {
-        let line = lines[i]
-        if (line.size == 0) {
+    var lineStart = if (requestLineEnd < headText.size) { requestLineEnd + 2 } else { headText.size }
+    while (lineStart < headText.size) {
+        let lineEnd = findSocketHttp11LineEnd(headText, lineStart)
+        if (lineEnd == lineStart) {
             throw SocketHttp11HeadException(
                 SocketHttp11HeadErrorCode.MalformedHeader,
                 "unexpected empty header line before terminator"
@@ -189,27 +203,20 @@ public func tryParseSocketHttp11RequestHead(
         }
         if (headers.size >= option.maxHeaderCount) {
             throw SocketHttp11HeadException(
-                SocketHttp11HeadErrorCode.LimitExceeded,
+                SocketHttp11HeadErrorCode.HeaderFieldsTooLarge,
                 "HTTP/1.1 header count exceeds configured limit"
             )
         }
 
-        let colonIndex = line.indexOf(":")
-        if (let None <- colonIndex) {
-            throw SocketHttp11HeadException(
-                SocketHttp11HeadErrorCode.MalformedHeader,
-                "HTTP/1.1 header line must contain a name and ':'"
-            )
-        }
-        let colon = colonIndex ?? -1
-        if (colon <= 0) {
+        let colon = findSocketHttp11Byte(headText, UInt8(58), lineStart, lineEnd)
+        if (colon <= lineStart) {
             throw SocketHttp11HeadException(
                 SocketHttp11HeadErrorCode.MalformedHeader,
                 "HTTP/1.1 header line must contain a name and ':'"
             )
         }
 
-        let name = line[..colon]
+        let name = headText[lineStart..colon]
         if (!isSocketHttp11HeaderName(name)) {
             throw SocketHttp11HeadException(
                 SocketHttp11HeadErrorCode.InvalidHeaderName,
@@ -217,19 +224,239 @@ public func tryParseSocketHttp11RequestHead(
             )
         }
 
-        let value = line[colon + 1..line.size].trimAscii()
-        headers.add(SocketHttp11Header(name.toAsciiLower(), value))
+        let rawValue = headText[colon + 1..lineEnd]
+        validateSocketHttp11RequestHeaderValue(rawValue)
+        let value = rawValue.trimAscii()
+        headers.add(SocketHttp11Header(normalizeSocketHttp11HeaderName(name), value))
+        lineStart = if (lineEnd < headText.size) { lineEnd + 2 } else { headText.size }
     }
+
+    let parsedHeaders = headers.toArray()
+    validateSocketHttp11RequestHost(parsedHeaders)
 
     Some(
         SocketHttp11RequestHead(
             method,
             target,
             version,
-            headers.toArray(),
+            parsedHeaders,
             consumedBytes
         )
     )
+}
+
+func validateSocketHttp11RequestHeaderValue(value: String): Unit {
+    for (byte in value.toArray()) {
+        if ((byte < UInt8(32) && byte != UInt8(9)) || byte == UInt8(127)) {
+            throw SocketHttp11HeadException(
+                SocketHttp11HeadErrorCode.MalformedHeader,
+                "HTTP/1.1 request header value contains a forbidden control byte"
+            )
+        }
+    }
+}
+
+func validateSocketHttp11RequestHost(headers: Array<SocketHttp11Header>): Unit {
+    var hostCount: Int64 = 0
+    var hostValue: String = ""
+    for (header in headers) {
+        if (header.name == "host") {
+            hostCount += 1
+            hostValue = header.value
+        }
+    }
+    if (hostCount == 0) {
+        throw SocketHttp11HeadException(
+            SocketHttp11HeadErrorCode.MalformedHeader,
+            "HTTP/1.1 requests require exactly one Host header"
+        )
+    }
+    if (hostCount > 1) {
+        throw SocketHttp11HeadException(
+            SocketHttp11HeadErrorCode.MalformedHeader,
+            "HTTP/1.1 requests reject multiple Host headers"
+        )
+    }
+    if (!isSocketHttp11RequestAuthorityValid(hostValue)) {
+        throw SocketHttp11HeadException(
+            SocketHttp11HeadErrorCode.MalformedHeader,
+            "HTTP/1.1 Host must contain one valid uri-host and optional decimal port"
+        )
+    }
+}
+
+func isSocketHttp11RequestAuthorityValid(
+    value: String,
+    requireUsablePort!: Bool = false
+): Bool {
+    let raw = value.trimAscii()
+    if (raw.size == 0) {
+        return false
+    }
+    let bytes = raw.toArray()
+    if (bytes[0] == UInt8(91)) {
+        return isSocketHttp11BracketedAuthorityValid(bytes, requireUsablePort)
+    }
+
+    var colonIndex: Int64 = -1
+    for (i in 0..bytes.size) {
+        if (bytes[i] == UInt8(58)) {
+            if (colonIndex >= 0) {
+                return false
+            }
+            colonIndex = i
+        }
+    }
+    let hostEnd = if (colonIndex >= 0) { colonIndex } else { bytes.size }
+    if (!isSocketHttp11RegNameValid(bytes, 0, hostEnd)) {
+        return false
+    }
+    if (colonIndex < 0) {
+        return !requireUsablePort
+    }
+    isSocketHttp11AuthorityPortValid(bytes, colonIndex + 1, requireUsablePort)
+}
+
+func isSocketHttp11BracketedAuthorityValid(
+    bytes: Array<UInt8>,
+    requireUsablePort: Bool
+): Bool {
+    var closingIndex: Int64 = -1
+    var i: Int64 = 1
+    while (i < bytes.size) {
+        if (bytes[i] == UInt8(93)) {
+            closingIndex = i
+            break
+        }
+        i += 1
+    }
+    if (closingIndex <= 1 || !isSocketHttp11IpLiteralShapeValid(bytes, 1, closingIndex)) {
+        return false
+    }
+    if (closingIndex + 1 == bytes.size) {
+        return !requireUsablePort
+    }
+    if (bytes[closingIndex + 1] != UInt8(58)) {
+        return false
+    }
+    isSocketHttp11AuthorityPortValid(bytes, closingIndex + 2, requireUsablePort)
+}
+
+func isSocketHttp11RegNameValid(bytes: Array<UInt8>, start: Int64, end: Int64): Bool {
+    if (start >= end) {
+        return false
+    }
+    var i = start
+    while (i < end) {
+        let byte = bytes[i]
+        if (byte == UInt8(37)) {
+            if (
+                i + 2 >= end ||
+                !isSocketHttp11HexDigit(bytes[i + 1]) ||
+                !isSocketHttp11HexDigit(bytes[i + 2])
+            ) {
+                return false
+            }
+            i += 3
+            continue
+        }
+        if (!isSocketHttp11RegNameByte(byte)) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+func isSocketHttp11IpLiteralShapeValid(
+    bytes: Array<UInt8>,
+    start: Int64,
+    end: Int64
+): Bool {
+    if (bytes[start] == UInt8(118) || bytes[start] == UInt8(86)) {
+        var i = start + 1
+        let versionStart = i
+        while (i < end && isSocketHttp11HexDigit(bytes[i])) {
+            i += 1
+        }
+        if (i == versionStart || i >= end || bytes[i] != UInt8(46)) {
+            return false
+        }
+        i += 1
+        if (i >= end) {
+            return false
+        }
+        while (i < end) {
+            if (
+                !isSocketHttp11UnreservedByte(bytes[i]) &&
+                !isSocketHttp11SubDelimiterByte(bytes[i]) &&
+                bytes[i] != UInt8(58)
+            ) {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    var hasColon = false
+    for (i in start..end) {
+        let byte = bytes[i]
+        if (byte == UInt8(58)) {
+            hasColon = true
+        } else if (!isSocketHttp11HexDigit(byte) && byte != UInt8(46)) {
+            return false
+        }
+    }
+    hasColon
+}
+
+func isSocketHttp11AuthorityPortValid(
+    bytes: Array<UInt8>,
+    start: Int64,
+    requireUsablePort: Bool
+): Bool {
+    if (start >= bytes.size) {
+        return !requireUsablePort
+    }
+    var value: Int64 = 0
+    for (i in start..bytes.size) {
+        let byte = bytes[i]
+        if (byte < UInt8(48) || byte > UInt8(57)) {
+            return false
+        }
+        if (requireUsablePort) {
+            value = value * 10 + Int64(byte) - Int64(UInt8(48))
+            if (value > 65535) {
+                return false
+            }
+        }
+    }
+    !requireUsablePort || value > 0
+}
+
+func isSocketHttp11RegNameByte(byte: UInt8): Bool {
+    isSocketHttp11UnreservedByte(byte) || isSocketHttp11SubDelimiterByte(byte)
+}
+
+func isSocketHttp11UnreservedByte(byte: UInt8): Bool {
+    (byte >= UInt8(65) && byte <= UInt8(90)) ||
+    (byte >= UInt8(97) && byte <= UInt8(122)) ||
+    (byte >= UInt8(48) && byte <= UInt8(57)) ||
+    byte == UInt8(45) || byte == UInt8(46) || byte == UInt8(95) || byte == UInt8(126)
+}
+
+func isSocketHttp11SubDelimiterByte(byte: UInt8): Bool {
+    byte == UInt8(33) || byte == UInt8(36) || byte == UInt8(38) ||
+    byte == UInt8(39) || byte == UInt8(40) || byte == UInt8(41) ||
+    byte == UInt8(42) || byte == UInt8(43) || byte == UInt8(59) ||
+    byte == UInt8(61)
+}
+
+func isSocketHttp11HexDigit(byte: UInt8): Bool {
+    (byte >= UInt8(48) && byte <= UInt8(57)) ||
+    (byte >= UInt8(65) && byte <= UInt8(70)) ||
+    (byte >= UInt8(97) && byte <= UInt8(102))
 }
 
 func cloneSocketHttp11Headers(headers: Array<SocketHttp11Header>): Array<SocketHttp11Header> {
@@ -263,11 +490,44 @@ func decodeSocketHttp11HeadText(bytes: Array<UInt8>, length: Int64): String {
     if (length <= 0) {
         return ""
     }
-    let out = Array<UInt8>(length, repeat: 0)
-    for (i in 0..length) {
-        out[i] = bytes[i]
+    String.fromUtf8(bytes[..length])
+}
+
+func findSocketHttp11LineEnd(input: String, start: Int64): Int64 {
+    var i = start
+    while (i + 1 < input.size) {
+        if (input[i] == UInt8(13) && input[i + 1] == UInt8(10)) {
+            return i
+        }
+        i += 1
     }
-    String.fromUtf8(out)
+    input.size
+}
+
+func findSocketHttp11Byte(
+    input: String,
+    target: UInt8,
+    start: Int64,
+    end: Int64
+): Int64 {
+    var i = start
+    while (i < end) {
+        if (input[i] == target) {
+            return i
+        }
+        i += 1
+    }
+    -1
+}
+
+func normalizeSocketHttp11HeaderName(input: String): String {
+    for (i in 0..input.size) {
+        let code = input[i]
+        if (code >= UInt8(65) && code <= UInt8(90)) {
+            return input.toAsciiLower()
+        }
+    }
+    input
 }
 
 func isSocketHttp11HeaderName(input: String): Bool {
@@ -278,20 +538,30 @@ func isSocketHttp11HeaderName(input: String): Bool {
 }
 
 func isSocketHttp11Token(input: String): Bool {
-    let allowed = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".toRuneArray()
-    for (ch in input.toRuneArray()) {
-        if (!socketHttp11AllowedContains(allowed, ch)) {
+    if (input.size == 0) {
+        return false
+    }
+    for (i in 0..input.size) {
+        if (!socketHttp11TokenByteAllowed(input[i])) {
             return false
         }
     }
     true
 }
 
-func socketHttp11AllowedContains(allowed: Array<Rune>, target: Rune): Bool {
-    for (item in allowed) {
-        if (item == target) {
-            return true
-        }
-    }
-    false
+func socketHttp11TokenByteAllowed(code: UInt8): Bool {
+    (code >= UInt8(48) && code <= UInt8(57)) ||
+    (code >= UInt8(65) && code <= UInt8(90)) ||
+    (code >= UInt8(97) && code <= UInt8(122)) ||
+    code == UInt8(33) ||
+    (code >= UInt8(35) && code <= UInt8(39)) ||
+    code == UInt8(42) ||
+    code == UInt8(43) ||
+    code == UInt8(45) ||
+    code == UInt8(46) ||
+    code == UInt8(94) ||
+    code == UInt8(95) ||
+    code == UInt8(96) ||
+    code == UInt8(124) ||
+    code == UInt8(126)
 }

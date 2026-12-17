@@ -4,7 +4,6 @@ import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class SseResponseTestSuite {
@@ -28,7 +27,7 @@ public class SseResponseTestSuite {
             @Assert(resp.status, UInt16(200))
             @Assert(resp.header("content-type") ?? "", "text/event-stream")
             @Assert(resp.header("cache-control") ?? "", "no-cache")
-            @Assert(headerHasSseToken(resp.header("connection") ?? "", "keep-alive"), true)
+            @Assert(headerHasSseToken(resp.header("connection") ?? "", "close"), true)
             @Assert(resp.header("transfer-encoding") ?? "", "chunked")
             @Assert(resp.header("x-accel-buffering") ?? "", "no")
             @Assert(containsSseText(body, "retry: 3000\n\n"), true)
@@ -289,7 +288,5 @@ func shutdownSseApp(app: App, future: Future<Unit>): Unit {
 }
 
 func chooseSsePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 43000 + ((nowMs + offset) % 10000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }

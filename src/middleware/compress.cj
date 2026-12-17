@@ -1,13 +1,16 @@
 package ignite.middleware
 
-import ignite.{Handler, Ctx, StreamCompressionPlan, registerStreamCompressionPlan}
-import std.collection.ArrayList
-import std.io.InputStream
-import stdx.compress.zlib.{
-    CompressInputStream,
-    CompressLevel,
-    WrapType
+import ignite.{
+    Handler,
+    Ctx,
+    CompressionFormat,
+    StreamCompressionPlan,
+    compressBrotliResponsePayload,
+    compressResponsePayload,
+    compressZstdResponsePayload,
+    registerStreamCompressionPlan
 }
+import stdx.compress.zlib.CompressLevel
 
 public class CompressConfig {
     /// Minimum response body size (bytes) required before compression is attempted.
@@ -18,57 +21,88 @@ public class CompressConfig {
     public var gzipEnabled: Bool = true
     /// Enable deflate support.
     public var deflateEnabled: Bool = true
-    /// zlib compression level.
+    /// Enable the Ignite-owned dynamic Zstd Preview baseline.
+    public var zstdEnabled: Bool = false
+    /// Enable the Ignite-owned dynamic Brotli RAW/RLE Preview baseline.
+    public var brotliEnabled: Bool = false
+    /// Compression level. The public stdx enum is retained for source
+    /// compatibility; Ignite maps it to its native codec internally.
     public var level: CompressLevel = CompressLevel.DefaultCompression
-    /// Internal stream buffer size for zlib streaming.
+    /// Internal stream buffer size.
     public var bufferSize: Int64 = 2048
     /// Set `Vary: Accept-Encoding` when compression is used.
     public var setVaryHeader: Bool = true
     /// Skip compression when compressed payload is not smaller than original.
     public var skipIfNoGain: Bool = true
+    /// Minimum net byte saving required for optional buffered compression.
+    public var minSavingsBytes: Int64 = 64
 
     public init(
         minBytes!: Int64 = 1024,
         preferGzip!: Bool = true,
         gzipEnabled!: Bool = true,
         deflateEnabled!: Bool = true,
+        zstdEnabled!: Bool = false,
+        brotliEnabled!: Bool = false,
         level!: CompressLevel = CompressLevel.DefaultCompression,
         bufferSize!: Int64 = 2048,
         setVaryHeader!: Bool = true,
-        skipIfNoGain!: Bool = true
+        skipIfNoGain!: Bool = true,
+        minSavingsBytes!: Int64 = 64
     ) {
         this.minBytes = minBytes
         this.preferGzip = preferGzip
         this.gzipEnabled = gzipEnabled
         this.deflateEnabled = deflateEnabled
+        this.zstdEnabled = zstdEnabled
+        this.brotliEnabled = brotliEnabled
         this.level = level
         this.bufferSize = bufferSize
         this.setVaryHeader = setVaryHeader
         this.skipIfNoGain = skipIfNoGain
+        this.minSavingsBytes = if (minSavingsBytes < 0) { 0 } else { minSavingsBytes }
     }
 }
 
 public func compressMiddleware(config!: CompressConfig = CompressConfig()): Handler {
     let minBytes = if (config.minBytes < 0) { 0 } else { config.minBytes }
     let bufferSize = normalizeBufferSize(config.bufferSize)
+    let nativeLevel = nativeCompressionLevel(config.level)
+    let minSavingsBytes = if (config.minSavingsBytes < 0) { 0 } else { config.minSavingsBytes }
 
     { ctx: Ctx =>
-        let encoding = negotiateEncoding(ctx.header("accept-encoding") ?? "", config)
+        let negotiation = negotiateEncoding(ctx.header("accept-encoding") ?? "", config)
+        if (negotiation.identityRefused && negotiation.encoding.size == 0) {
+            _ = ctx.status(406).sendString("")
+            return
+        }
+        let encoding = negotiation.encoding
+        let encodingMandatory = negotiation.identityRefused && encoding.size > 0
+        if (encodingMandatory && (ctx.header("range") ?? "").trimAscii().size > 0) {
+            _ = ctx.status(406).setHeader("content-length", "0").send(Array<UInt8>(0, repeat: 0))
+            return
+        }
         if (encoding.size > 0) {
             registerStreamCompressionPlan(
                 ctx,
                 StreamCompressionPlan(
                     encoding,
-                    minBytes,
+                    if (encodingMandatory) { 0 } else { minBytes },
                     config.setVaryHeader,
-                    config.skipIfNoGain,
-                    config.level,
-                    bufferSize
+                    if (encodingMandatory) { false } else { config.skipIfNoGain },
+                    nativeLevel,
+                    bufferSize,
+                    mandatory: encodingMandatory
                 )
             )
         }
 
         ctx.next()
+
+        if (ctx.responseCommitted) {
+            ctx.setLocal("__ignite_compress_skip_reason", "response-committed")
+            return
+        }
 
         if (ctx.method == "HEAD") { return }
         if (shouldSkipStatus(ctx.responseStatus)) { return }
@@ -79,16 +113,26 @@ public func compressMiddleware(config!: CompressConfig = CompressConfig()): Hand
 
         if (let Some(textBody) <- ctx.responseBody) {
             let rawBytes = textBody.toArray()
-            if (rawBytes.size < minBytes) {
+            if (!encodingMandatory && rawBytes.size < minBytes) {
                 return
             }
             let compressed = try {
-                compressResponseBytes(rawBytes, encoding, config.level, bufferSize)
+                if (encoding == "br") {
+                    compressBrotliResponsePayload(rawBytes)
+                } else if (encoding == "zstd") {
+                    compressZstdResponsePayload(rawBytes)
+                } else {
+                    compressResponsePayload(rawBytes, compressionFormat(encoding), level: nativeLevel)
+                }
             } catch (_: Exception) {
+                if (encodingMandatory) {
+                    _ = ctx.status(500).setHeader("content-length", "0").sendString("")
+                }
                 return
             }
 
-            if (config.skipIfNoGain && compressed.size >= rawBytes.size) {
+            if (!encodingMandatory && config.skipIfNoGain &&
+                !compressionMeetsMinimumSavings(rawBytes.size, compressed.size, minSavingsBytes)) {
                 return
             }
 
@@ -100,6 +144,15 @@ public func compressMiddleware(config!: CompressConfig = CompressConfig()): Hand
             let _ = ctx.send(compressed)
         }
     }
+}
+
+func compressionMeetsMinimumSavings(
+    rawSize: Int64,
+    compressedSize: Int64,
+    minSavingsBytes: Int64
+): Bool {
+    let savings = rawSize - compressedSize
+    savings > 0 && savings >= minSavingsBytes
 }
 
 func shouldSkipStatus(status: UInt16): Bool {
@@ -116,15 +169,28 @@ func normalizeBufferSize(raw: Int64): Int64 {
     raw
 }
 
-func negotiateEncoding(acceptEncodingRaw: String, config: CompressConfig): String {
+class CompressionNegotiation {
+    let encoding: String
+    let identityRefused: Bool
+
+    init(encoding: String, identityRefused: Bool) {
+        this.encoding = encoding
+        this.identityRefused = identityRefused
+    }
+}
+
+func negotiateEncoding(acceptEncodingRaw: String, config: CompressConfig): CompressionNegotiation {
     let acceptEncoding = acceptEncodingRaw.trimAscii().toAsciiLower()
     if (acceptEncoding.size == 0) {
-        return ""
+        return CompressionNegotiation("", false)
     }
 
     var qGzip: Int64 = -1
     var qDeflate: Int64 = -1
+    var qZstd: Int64 = -1
+    var qBrotli: Int64 = -1
     var qWildcard: Int64 = -1
+    var qIdentity: Int64 = -1
 
     for (part in acceptEncoding.split(",")) {
         let item = part.trimAscii()
@@ -151,8 +217,14 @@ func negotiateEncoding(acceptEncodingRaw: String, config: CompressConfig): Strin
             qGzip = quality
         } else if (name == "deflate") {
             qDeflate = quality
+        } else if (name == "zstd") {
+            qZstd = quality
+        } else if (name == "br") {
+            qBrotli = quality
         } else if (name == "*") {
             qWildcard = quality
+        } else if (name == "identity") {
+            qIdentity = quality
         }
     }
 
@@ -162,6 +234,12 @@ func negotiateEncoding(acceptEncodingRaw: String, config: CompressConfig): Strin
     if (config.deflateEnabled && qDeflate < 0) {
         qDeflate = qWildcard
     }
+    if (config.zstdEnabled && qZstd < 0) {
+        qZstd = qWildcard
+    }
+    if (config.brotliEnabled && qBrotli < 0) {
+        qBrotli = qWildcard
+    }
 
     if (!config.gzipEnabled) {
         qGzip = -1
@@ -169,28 +247,50 @@ func negotiateEncoding(acceptEncodingRaw: String, config: CompressConfig): Strin
     if (!config.deflateEnabled) {
         qDeflate = -1
     }
+    if (!config.zstdEnabled) {
+        qZstd = -1
+    }
+    if (!config.brotliEnabled) {
+        qBrotli = -1
+    }
+    let identityRefused = if (qIdentity >= 0) {
+        qIdentity == 0
+    } else {
+        qWildcard == 0
+    }
 
-    if (qGzip <= 0 && qDeflate <= 0) {
-        return ""
+    if (qGzip <= 0 && qDeflate <= 0 && qZstd <= 0 && qBrotli <= 0) {
+        return CompressionNegotiation("", identityRefused)
+    }
+
+    if (qBrotli > qGzip && qBrotli > qDeflate && qBrotli > qZstd) {
+        return CompressionNegotiation("br", identityRefused)
+    }
+    if (qZstd > qGzip && qZstd > qDeflate && qZstd > qBrotli) {
+        return CompressionNegotiation("zstd", identityRefused)
     }
 
     if (config.preferGzip) {
-        if (qGzip >= qDeflate && qGzip > 0) {
-            return "gzip"
+        if (qGzip >= qDeflate && qGzip >= qZstd && qGzip >= qBrotli && qGzip > 0) {
+            return CompressionNegotiation("gzip", identityRefused)
         }
-        if (qDeflate > 0) {
-            return "deflate"
+        if (qDeflate >= qZstd && qDeflate >= qBrotli && qDeflate > 0) {
+            return CompressionNegotiation("deflate", identityRefused)
         }
-        return ""
+        if (qZstd >= qBrotli && qZstd > 0) { return CompressionNegotiation("zstd", identityRefused) }
+        if (qBrotli > 0) { return CompressionNegotiation("br", identityRefused) }
+        return CompressionNegotiation("", identityRefused)
     }
 
-    if (qDeflate >= qGzip && qDeflate > 0) {
-        return "deflate"
+    if (qDeflate >= qGzip && qDeflate >= qZstd && qDeflate >= qBrotli && qDeflate > 0) {
+        return CompressionNegotiation("deflate", identityRefused)
     }
-    if (qGzip > 0) {
-        return "gzip"
+    if (qGzip >= qZstd && qGzip >= qBrotli && qGzip > 0) {
+        return CompressionNegotiation("gzip", identityRefused)
     }
-    ""
+    if (qZstd >= qBrotli && qZstd > 0) { return CompressionNegotiation("zstd", identityRefused) }
+    if (qBrotli > 0) { return CompressionNegotiation("br", identityRefused) }
+    CompressionNegotiation("", identityRefused)
 }
 
 // Parses RFC7231 qvalue in [0,1], returned as int in [0,1000].
@@ -266,87 +366,18 @@ func digitValue(ch: Rune): Int64 {
     }
 }
 
-func compressResponseBytes(
-    body: Array<UInt8>,
-    encoding: String,
-    level: CompressLevel,
-    bufferSize: Int64
-): Array<UInt8> {
-    let wrap: WrapType = if (encoding == "deflate") {
-        WrapType.DeflateFormat
+func compressionFormat(encoding: String): CompressionFormat {
+    if (encoding == "deflate") {
+        CompressionFormat.Deflate
     } else {
-        WrapType.GzipFormat
+        CompressionFormat.Gzip
     }
-    let input = BytesInputStream(toByteArray(body))
-    let compressor = CompressInputStream(
-        input,
-        wrap: wrap,
-        compressLevel: level,
-        bufLen: bufferSize
-    )
-    let out = ArrayList<Byte>()
-    let tmp = Array<Byte>(bufferSize, repeat: 0)
-    try {
-        while (true) {
-            let n = compressor.read(tmp)
-            if (n <= 0) {
-                break
-            }
-            for (i in 0..n) {
-                out.add(tmp[i])
-            }
-        }
-    } finally {
-        try {
-            compressor.close()
-        } catch (_: Exception) {}
-        try {
-            input.close()
-        } catch (_: Exception) {}
-    }
-    toUInt8Array(out.toArray())
 }
 
-class BytesInputStream <: InputStream {
-    let bytes: Array<Byte>
-    var cursor: Int64 = 0
-
-    init(bytes: Array<Byte>) {
-        this.bytes = bytes
+func nativeCompressionLevel(level: CompressLevel): Int64 {
+    match (level) {
+        case BestSpeed => 1
+        case DefaultCompression => 6
+        case BestCompression => 9
     }
-
-    public override func read(outBuf: Array<Byte>): Int64 {
-        if (cursor >= bytes.size || outBuf.size == 0) {
-            return 0
-        }
-        let remaining = bytes.size - cursor
-        let readLen = if (remaining < outBuf.size) { remaining } else { outBuf.size }
-        for (i in 0..readLen) {
-            outBuf[i] = bytes[cursor + i]
-        }
-        cursor += readLen
-        readLen
-    }
-
-    public func close(): Unit {}
-}
-
-func toByteArray(input: Array<UInt8>): Array<Byte> {
-    let out = Array<Byte>(input.size, repeat: 0)
-    var i = 0
-    while (i < input.size) {
-        out[i] = input[i]
-        i += 1
-    }
-    out
-}
-
-func toUInt8Array(input: Array<Byte>): Array<UInt8> {
-    let out = Array<UInt8>(input.size, repeat: 0)
-    var i = 0
-    while (i < input.size) {
-        out[i] = UInt8(input[i])
-        i += 1
-    }
-    out
 }

@@ -2,6 +2,7 @@ package ignite
 
 public class ResponseWriter {
     let _writer: ResponseTransportWriter
+    var _closed: Bool = false
 
     public init(currentRequestCarrier: CurrentRequestCarrier) {
         if (shouldEmitChunkedTransferHeader(currentRequestCarrier.requestVersionString())) {
@@ -10,21 +11,46 @@ public class ResponseWriter {
         _writer = openResponseTransportWriter(currentRequestCarrier)
     }
 
+    init(writer: ResponseTransportWriter) {
+        _writer = writer
+    }
+
     public func write(data: Array<UInt8>): Unit {
+        ensureResponseTransportWriterOpen(_closed)
         _writer.write(data)
     }
 
     public func writeString(data: String): Unit {
+        ensureResponseTransportWriterOpen(_closed)
         _writer.write(data.toArray())
+    }
+
+    public func flush(): Unit {
+        ensureResponseTransportWriterOpen(_closed)
+        flushResponseTransportWriter(_writer)
+    }
+
+    public func close(): Unit {
+        if (_closed) {
+            return
+        }
+        _closed = true
+        finalizeResponseTransportWriter(_writer)
     }
 }
 
 public class SseWriter {
     let _currentRequestCarrier: CurrentRequestCarrier
     var _writer: ?ResponseTransportWriter = None
+    let _enabled: Bool
+    var _closed: Bool = false
 
-    public init(currentRequestCarrier: CurrentRequestCarrier) {
+    public init(currentRequestCarrier: CurrentRequestCarrier, enabled!: Bool = true) {
         _currentRequestCarrier = currentRequestCarrier
+        _enabled = enabled
+        if (!enabled) {
+            return
+        }
         currentRequestCarrier.setResponseStatus(200)
         currentRequestCarrier.setResponseHeader("content-type", "text/event-stream")
         currentRequestCarrier.setResponseHeader("cache-control", "no-cache")
@@ -39,6 +65,10 @@ public class SseWriter {
     }
 
     func ensureWriter(): ResponseTransportWriter {
+        ensureResponseTransportWriterOpen(_closed)
+        if (!_enabled) {
+            return openDiscardingResponseTransportWriter()
+        }
         match (_writer) {
             case Some(w) => w
             case None =>
@@ -76,9 +106,26 @@ public class SseWriter {
     }
 
     /// Minimal heartbeat helper for SSE keepalive comments.
-    /// Public close/flush controls are still limited by the current stdx-backed transport surface.
+    /// Delivery and flush strength follow the selected response transport.
     public func sendHeartbeat(comment!: String = "ping"): Unit {
         sendComment(comment)
+    }
+
+    public func flush(): Unit {
+        ensureResponseTransportWriterOpen(_closed)
+        if (let Some(writer) <- _writer) {
+            flushResponseTransportWriter(writer)
+        }
+    }
+
+    public func close(): Unit {
+        if (_closed) {
+            return
+        }
+        _closed = true
+        if (let Some(writer) <- _writer) {
+            finalizeResponseTransportWriter(writer)
+        }
     }
 }
 

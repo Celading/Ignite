@@ -90,7 +90,6 @@ public class Router {
         var current = root
 
         for (seg in segments) {
-            if (seg.size == 0) { continue }
             if (seg.size > 0 && seg.toRuneArray()[0] == r':') {
                 let runes = seg.toRuneArray()
                 var paramName = ""
@@ -145,7 +144,6 @@ public class Router {
         var current = root
 
         for (seg in segments) {
-            if (seg.size == 0) { continue }
             if (seg.size > 0 && seg.toRuneArray()[0] == r':') {
                 match (current.paramChild) {
                     case Some(child) => current = child
@@ -185,7 +183,6 @@ public class Router {
         var current = root
 
         for (seg in segments) {
-            if (seg.size == 0) { continue }
             if (seg.size > 0 && seg.toRuneArray()[0] == r':') {
                 match (current.paramChild) {
                     case Some(child) => current = child
@@ -225,7 +222,7 @@ public class Router {
 
     func matchRouteExact(method: String, normalizedPath: String): MatchResult {
         let segments = splitPath(normalizedPath)
-        let params = HashMap<String, String>()
+        let params = ArrayList<String>()
         let result = matchNode(root, segments, 0, method, params)
         result
     }
@@ -235,7 +232,7 @@ public class Router {
         segments: ArrayList<String>,
         index: Int64,
         method: String,
-        params: HashMap<String, String>
+        params: ArrayList<String>
     ): MatchResult {
         if (index >= segments.size) {
             if (let Some(result) <- buildNodeMatchResult(node, method, params)) {
@@ -248,10 +245,6 @@ public class Router {
         }
 
         let seg = segments[index]
-        if (seg.size == 0) {
-            return matchNode(node, segments, index + 1, method, params)
-        }
-
         for (child in node.children) {
             if (matchSegment(child.segment, seg)) {
                 let result = matchNode(child, segments, index + 1, method, params)
@@ -262,12 +255,14 @@ public class Router {
         }
 
         if (let Some(paramChild) <- node.paramChild) {
-            params.add(paramChild.paramName, seg)
-            let result = matchNode(paramChild, segments, index + 1, method, params)
-            if (result.matched) {
-                return result
+            if (seg.size > 0) {
+                params.add(seg)
+                let result = matchNode(paramChild, segments, index + 1, method, params)
+                if (result.matched) {
+                    return result
+                }
+                params.remove(at: params.size - 1)
             }
-            params.remove(paramChild.paramName)
         }
 
         if (let Some(result) <- buildCatchAllMatchResult(node, segments, index, method, params)) {
@@ -280,17 +275,18 @@ public class Router {
     func buildNodeMatchResult(
         node: TrieNode,
         method: String,
-        params: HashMap<String, String>
+        params: ArrayList<String>
     ): ?MatchResult {
         match (node.getHandler(method)) {
             case Some((handlers, route)) =>
-                if (!validateParams(params, route)) {
+                let namedParams = routeParameterMap(route, params)
+                if (!validateParams(namedParams, route)) {
                     return None
                 }
                 let allHandlers = buildHandlerChain(handlers)
                 Some(MatchResult(
                     matched: true,
-                    params: params,
+                    params: namedParams,
                     handlers: allHandlers,
                     route: route,
                     allowedMethods: ArrayList<String>()
@@ -304,31 +300,40 @@ public class Router {
         segments: ArrayList<String>,
         index: Int64,
         method: String,
-        params: HashMap<String, String>
+        params: ArrayList<String>
     ): ?MatchResult {
         if (let Some(catchAllChild) <- node.catchAllChild) {
             let remaining = joinRemainingSegments(segments, index)
-            params.add("*", remaining)
+            params.add(remaining)
             match (catchAllChild.getHandler(method)) {
                 case Some((handlers, route)) =>
-                    if (!validateParams(params, route)) {
-                        let _ = params.remove("*")
+                    let namedParams = routeParameterMap(route, params)
+                    if (!validateParams(namedParams, route)) {
+                        let _ = params.remove(at: params.size - 1)
                         return None
                     }
                     let allHandlers = buildHandlerChain(handlers)
                     return Some(MatchResult(
                         matched: true,
-                        params: params,
+                        params: namedParams,
                         handlers: allHandlers,
                         route: route,
                         allowedMethods: ArrayList<String>()
                     ))
                 case None =>
-                    let _ = params.remove("*")
+                    let _ = params.remove(at: params.size - 1)
                     return None
             }
         }
         None
+    }
+
+    func routeParameterMap(route: Route, values: ArrayList<String>): HashMap<String, String> {
+        let named = HashMap<String, String>()
+        for (index in 0..route.paramNames.size) {
+            if (index < values.size) { named.add(route.paramNames[index], values[index]) }
+        }
+        named
     }
 
     func joinRemainingSegments(segments: ArrayList<String>, index: Int64): String {
@@ -371,11 +376,6 @@ public class Router {
         }
 
         let seg = segments[index]
-        if (seg.size == 0) {
-            collectAllowedMethods(node, segments, index + 1, methodSet)
-            return
-        }
-
         for (child in node.children) {
             if (matchSegment(child.segment, seg)) {
                 collectAllowedMethods(child, segments, index + 1, methodSet)
@@ -383,7 +383,7 @@ public class Router {
         }
 
         if (let Some(paramChild) <- node.paramChild) {
-            collectAllowedMethods(paramChild, segments, index + 1, methodSet)
+            if (seg.size > 0) { collectAllowedMethods(paramChild, segments, index + 1, methodSet) }
         }
 
         if (let Some(catchAllChild) <- node.catchAllChild) {
@@ -451,6 +451,12 @@ public class Router {
     }
 
     func normalizePath(path: String): String {
+        // Canonical paths already have the required slash shape; preserve
+        // their string instead of rebuilding it one rune at a time.
+        if (path.startsWith("/") && !path.contains("//") &&
+            (config.strictRouting || path.size == 1 || !path.endsWith("/"))) {
+            return path
+        }
         var p = path
         if (p.size == 0) { return "/" }
         let runes = p.toRuneArray()
@@ -476,6 +482,7 @@ public class Router {
             }
             i += 1
         }
+        if (config.strictRouting && needSlash && result.size > 0) { result += "/" }
         p = if (result.size == 0) { "/" } else { "/" + result }
         if (!config.strictRouting && p.size > 1) {
             let r = p.toRuneArray()
@@ -491,29 +498,11 @@ public class Router {
     }
 
     func splitPath(path: String): ArrayList<String> {
-        let segments = ArrayList<String>()
-        let chars = path.toRuneArray()
-        var current = ""
-        var i: Int64 = 0
-        if (chars.size > 0 && chars[0] == r'/') {
-            i = 1
-        }
-        while (i < chars.size) {
-            if (chars[i] == r'/') {
-                if (current.size > 0) {
-                    segments.add(current)
-                    current = ""
-                }
-                while (i + 1 < chars.size && chars[i + 1] == r'/') {
-                    i += 1
-                }
-            } else {
-                current += chars[i].toString()
-            }
-            i += 1
-        }
-        if (current.size > 0) {
-            segments.add(current)
+        // Split complete UTF-8 segments without rebuilding individual runes.
+        let segments = ArrayList<String>(path.split("/", removeEmpty: true))
+        if (config.strictRouting && path.size > 1 && path.endsWith("/")) {
+            // A terminal empty static segment distinguishes /route/ from /route.
+            segments.add("")
         }
         segments
     }

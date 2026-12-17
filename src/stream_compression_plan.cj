@@ -1,7 +1,6 @@
 package ignite
 
 import std.io.InputStream
-import stdx.compress.zlib.{CompressInputStream, CompressLevel, WrapType}
 
 let IGNITE_STREAM_COMPRESSION_PLAN_LOCAL_KEY = "__ignite_stream_compression_plan"
 
@@ -14,22 +13,25 @@ public class StreamCompressionPlan {
     public let minBytes: Int64
     public let setVaryHeader: Bool
     public let skipIfNoGain: Bool
-    public let level: CompressLevel
+    public let level: Int64
     public let bufferSize: Int64
+    public let mandatory: Bool
 
     public init(
         encoding: String,
         minBytes: Int64,
         setVaryHeader: Bool,
         skipIfNoGain: Bool,
-        level: CompressLevel,
-        bufferSize: Int64
+        level: Int64,
+        bufferSize: Int64,
+        mandatory!: Bool = false
     ) {
         this.encoding = encoding.trimAscii().toAsciiLower()
         this.minBytes = if (minBytes < 0) { 0 } else { minBytes }
         this.setVaryHeader = setVaryHeader
         this.skipIfNoGain = skipIfNoGain
         this.level = level
+        this.mandatory = mandatory
         this.bufferSize = if (bufferSize < 256) {
             256
         } else if (bufferSize > 65536) {
@@ -38,6 +40,38 @@ public class StreamCompressionPlan {
             bufferSize
         }
     }
+}
+
+func currentMandatoryStreamCompressionPlan(ctx: Ctx): ?StreamCompressionPlan {
+    if (let Some(plan) <- ctx.getLocalValue<StreamCompressionPlan>(IGNITE_STREAM_COMPRESSION_PLAN_LOCAL_KEY)) {
+        if (plan.mandatory && plan.encoding.size > 0) {
+            return Some(plan)
+        }
+    }
+    None
+}
+
+func registerTrustedPrecompressedEncoding(ctx: Ctx, encoding: String): Unit {
+    ctx.registerTrustedPrecompressedEncodingForCurrentResponse(encoding)
+}
+
+func isTrustedPrecompressedEncoding(ctx: Ctx, encoding: String, plan: StreamCompressionPlan): Bool {
+    ctx.consumeTrustedPrecompressedEncodingForCurrentResponse(encoding, plan.encoding)
+}
+
+func compressStreamPlanBytes(data: Array<UInt8>, plan: StreamCompressionPlan): Array<UInt8> {
+    if (plan.encoding == "br") {
+        return compressBrotliResponsePayload(data)
+    }
+    if (plan.encoding == "zstd") {
+        return compressZstdResponsePayload(data)
+    }
+    let format = if (plan.encoding == "deflate") {
+        CompressionFormat.Deflate
+    } else {
+        CompressionFormat.Gzip
+    }
+    compressResponsePayload(data, format, level: plan.level)
 }
 
 func registerStreamCompressionPlan(ctx: Ctx, plan: StreamCompressionPlan): Unit {
@@ -80,16 +114,27 @@ func wrapStreamWithCompressionPlan(
     stream: InputStream,
     plan: StreamCompressionPlan
 ): InputStream {
-    let wrap: WrapType = if (plan.encoding == "deflate") {
-        WrapType.DeflateFormat
-    } else {
-        WrapType.GzipFormat
+    if (plan.encoding == "br") {
+        return BrotliCompressionInputStream(
+            stream,
+            chunkSize: plan.bufferSize
+        )
     }
-    CompressInputStream(
+    if (plan.encoding == "zstd") {
+        return ZstdCompressionInputStream(
+            stream,
+            chunkSize: plan.bufferSize
+        )
+    }
+    let format = if (plan.encoding == "deflate") {
+        CompressionFormat.Deflate
+    } else {
+        CompressionFormat.Gzip
+    }
+    CompressionInputStream(
         stream,
-        wrap: wrap,
-        compressLevel: plan.level,
-        bufLen: plan.bufferSize
+        format,
+        chunkSize: plan.bufferSize
     )
 }
 

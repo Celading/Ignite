@@ -1,5 +1,6 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.client.RestClient
 import ignite.middleware.*
@@ -8,15 +9,88 @@ import std.env.{getVariable, removeVariable, setVariable}
 import std.fs.{Directory, exists, File, OpenMode, removeIfExists}
 import std.io.InputStream
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 @Test
 public class ProxyMiddlewareTestSuite {
     @TestCase
+    public func testProxyMiddlewarePreservesOwnedRequestFieldOrderAndFiltersHopByHopFields(): Unit {
+        let upstreamPort = choosePort(1852)
+        let proxyPort = choosePort(1853)
+
+        let upstream = App(config: Config())
+        upstream.get("/up/duplicate-fields", { ctx =>
+            var count: Int64 = 0
+            var joined = ""
+            for ((name, value) in ctx.currentRequestCarrier().requestHeaderFields()) {
+                if (name.trimAscii().toAsciiLower() == "x-duplicate") {
+                    count += 1
+                    if (joined.size > 0) {
+                        joined += ","
+                    }
+                    joined += value
+                }
+            }
+            let keepAlive = ctx.header("keep-alive") ?? ""
+            let xKeep = ctx.header("x-keep-me") ?? ""
+            let forwardedFor = ctx.header("x-forwarded-for") ?? ""
+            let forwardedHost = ctx.header("x-forwarded-host") ?? ""
+            _ = ctx.sendString(
+                "count=${count};values=${joined};keep-alive=${keepAlive};" +
+                "x-keep-me=${xKeep};forwarded-for=${forwardedFor};" +
+                "forwarded-host=${forwardedHost}"
+            )
+        })
+
+        let proxy = App(config: Config())
+        proxy.use(proxyMiddleware(
+            ProxyConfig(
+                "http://127.0.0.1:${upstreamPort}",
+                pathRewrite: [("/proxy", "/up")]
+            )
+        ))
+
+        let upstreamFuture = spawn {
+            upstream.listen("127.0.0.1", upstreamPort)
+        }
+        let proxyFuture = spawn {
+            proxy.listen("127.0.0.1", proxyPort)
+        }
+
+        try {
+            let response = sendRawProxyHttpWithRetry(
+                proxyPort,
+                "GET",
+                "/proxy/duplicate-fields",
+                [
+                    ("x-duplicate", "one"),
+                    ("x-duplicate", "two"),
+                    ("keep-alive", "timeout=5"),
+                    ("x-keep-me", "kept")
+                ]
+            )
+            @Assert(response.status, UInt16(200))
+            // stdx normalizes repeated HTTP/1 fields into one comma-joined field.
+            // The owned-field contract preserves value order before materialization.
+            @Assert(contains(response.bodyText, "count=1;values=one,two"), true)
+            @Assert(contains(response.bodyText, "keep-alive="), true)
+            @Assert(contains(response.bodyText, "keep-alive=timeout=5"), false)
+            @Assert(contains(response.bodyText, "x-keep-me=kept"), true)
+            @Assert(contains(response.bodyText, "forwarded-for=127.0.0.1"), true)
+            @Assert(
+                contains(response.bodyText, "forwarded-host=127.0.0.1:${proxyPort}"),
+                true
+            )
+        } finally {
+            shutdownApp(upstream, upstreamFuture)
+            shutdownApp(proxy, proxyFuture)
+        }
+    }
+
+    @TestCase
     public func testProxyMiddlewareStreamsLargeUploadAndPreservesQuery(): Unit {
         let upstreamPort = choosePort(1801)
         let proxyPort = choosePort(1807)
-        let fixturePath = "/tmp/ignite_proxy_upload_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_upload_fixture.txt").toString()
         let payload = buildLargeAsciiPayload() + buildLargeAsciiPayload()
 
         let upstream = App(config: Config(bodyLimit: 8 * 1024 * 1024))
@@ -76,7 +150,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRelaysLargeFileResponseAndHeaders(): Unit {
         let upstreamPort = choosePort(1813)
         let proxyPort = choosePort(1819)
-        let fixturePath = "/tmp/ignite_proxy_response_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_response_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -127,10 +201,167 @@ public class ProxyMiddlewareTestSuite {
     }
 
     @TestCase
+    public func testProxyMiddlewarePreservesOwnedResponseFieldOrderAndFiltersHopByHopFields(): Unit {
+        let upstreamPort = choosePort(1861)
+        let proxyPort = choosePort(1862)
+
+        let upstream = App(config: Config())
+        upstream.get("/up/owned-response-fields", { ctx =>
+            _ = ctx.addHeader("set-cookie", "first=one; Path=/")
+            _ = ctx.addHeader("set-cookie", "second=two; Path=/")
+            _ = ctx.setHeader("keep-alive", "timeout=5")
+            _ = ctx.setHeader("x-keep-me", "kept")
+            _ = ctx.sendString("owned-response-fields")
+        })
+
+        let proxy = App(config: Config())
+        proxy.use(proxyMiddleware(
+            ProxyConfig(
+                "http://127.0.0.1:${upstreamPort}",
+                pathRewrite: [("/proxy", "/up")]
+            )
+        ))
+
+        let upstreamFuture = spawn {
+            upstream.listen("127.0.0.1", upstreamPort)
+        }
+        let proxyFuture = spawn {
+            proxy.listen("127.0.0.1", proxyPort)
+        }
+
+        try {
+            let resp = sendRawProxyHttpWithRetry(
+                proxyPort,
+                "GET",
+                "/proxy/owned-response-fields",
+                []
+            )
+            let cookies = resp.headerValues("set-cookie")
+            @Assert(resp.status, UInt16(200))
+            @Assert(resp.bodyText, "owned-response-fields")
+            @Assert(cookies.size, 2)
+            @Assert(cookies[0], "first=one; Path=/")
+            @Assert(cookies[1], "second=two; Path=/")
+            @Assert(resp.header("keep-alive") ?? "", "")
+            @Assert(resp.header("x-keep-me") ?? "", "kept")
+        } finally {
+            shutdownApp(upstream, upstreamFuture)
+            shutdownApp(proxy, proxyFuture)
+        }
+    }
+
+    @TestCase
+    public func testProxyMiddlewareRecordsIoDriverProxyLocalErrorResponseDecisionInLocals(): Unit {
+        let upstreamPort = choosePort(1855)
+        let proxyPort = choosePort(1856)
+
+        let proxy = App(config: Config(enableIoDriverRequestDiagnostics: true))
+        proxy.use({ ctx =>
+            ctx.next()
+            exposeProxyIoDriverLocalsAsTestHeaders(ctx)
+        })
+        proxy.use(proxyMiddleware(
+            ProxyConfig(
+                "http://127.0.0.1:${upstreamPort}",
+                pathRewrite: [("/proxy", "/up")]
+            )
+        ))
+
+        let proxyFuture = spawn {
+            proxy.listen("127.0.0.1", proxyPort)
+        }
+
+        try {
+            let resp = sendRawProxyHttpWithRetry(proxyPort, "GET", "/proxy/proxy-iodriver-local-error", [])
+            @Assert(resp.status, UInt16(502))
+            @Assert(contains(resp.bodyText, "Bad Gateway:"), true)
+            @Assert(resp.header("content-length") ?? "", resp.bodyText.size.toString())
+            @Assert(resp.header("transfer-encoding") ?? "", "")
+            @Assert(resp.header("x-test-iodriver-selected") ?? "", "ignite-buffered-response-seam")
+            @Assert(resp.header("x-test-iodriver-public-path") ?? "", "stable-buffered-response-seam")
+            @Assert(resp.header("x-test-iodriver-zero-copy") ?? "", "false")
+            @Assert(resp.header("x-test-iodriver-benchmark") ?? "", "false")
+            @Assert(resp.header("x-test-iodriver-shape") ?? "", "proxy-local-error-response")
+            @Assert(resp.header("x-test-iodriver-event-count") ?? "", "1")
+            @Assert(
+                resp.header("x-test-iodriver-event-first") ?? "",
+                "shape=proxy-local-error-response,driver=ignite-buffered-response-seam,path=stable-buffered-response-seam,zeroCopy=false,benchmark=false"
+            )
+        } finally {
+            shutdownApp(proxy, proxyFuture)
+        }
+    }
+
+    @TestCase
+    public func testProxyMiddlewareRecordsIoDriverProxyUploadAndDownstreamEventsInSameRequest(): Unit {
+        let upstreamPort = choosePort(1857)
+        let proxyPort = choosePort(1858)
+        let payload = buildLargeAsciiPayload()
+
+        let upstream = App(config: Config(bodyLimit: 8 * 1024 * 1024))
+        upstream.post("/up/proxy-iodriver-phase-events", { ctx =>
+            let saved = ctx.bodyBytes().size
+            _ = ctx.setHeader("x-upstream-saved", saved.toString())
+            _ = ctx.sendString("saved=${saved}")
+        })
+
+        let proxy = App(config: Config(
+            bodyLimit: 8 * 1024 * 1024,
+            enableIoDriverRequestDiagnostics: true
+        ))
+        proxy.use({ ctx =>
+            ctx.next()
+            exposeProxyIoDriverLocalsAsTestHeaders(ctx)
+        })
+        proxy.use(proxyMiddleware(
+            ProxyConfig(
+                "http://127.0.0.1:${upstreamPort}",
+                pathRewrite: [("/proxy", "/up")]
+            )
+        ))
+
+        let upstreamFuture = spawn {
+            upstream.listen("127.0.0.1", upstreamPort)
+        }
+        let proxyFuture = spawn {
+            proxy.listen("127.0.0.1", proxyPort)
+        }
+
+        try {
+            let resp = sendRawProxyHttpWithBodyWithRetry(
+                proxyPort,
+                "POST",
+                "/proxy/proxy-iodriver-phase-events",
+                payload,
+                headers: [("content-type", "text/plain; charset=utf-8")]
+            )
+            let events = resp.header("x-test-iodriver-events") ?? ""
+            @Assert(resp.status, UInt16(200))
+            @Assert(resp.header("x-upstream-saved") ?? "", payload.size.toString())
+            @Assert(resp.header("x-test-iodriver-shape") ?? "", "proxy-downstream")
+            @Assert(contains(events, "shape=proxy-request-upload"), true)
+            @Assert(contains(events, "shape=proxy-downstream"), true)
+            @Assert(contains(events, "driver=ignite-stream-seam"), true)
+            @Assert(resp.header("x-test-iodriver-event-count") ?? "", "2")
+            @Assert(
+                resp.header("x-test-iodriver-event-first") ?? "",
+                "shape=proxy-request-upload,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+            )
+            @Assert(
+                resp.header("x-test-iodriver-event-second") ?? "",
+                "shape=proxy-downstream,driver=ignite-stream-seam,path=stable-stream-seam,zeroCopy=false,benchmark=false"
+            )
+        } finally {
+            shutdownApp(upstream, upstreamFuture)
+            shutdownApp(proxy, proxyFuture)
+        }
+    }
+
+    @TestCase
     public func testProxyMiddlewareRelaysKnownLengthResponseWithoutChunkedOnHttp11Wire(): Unit {
         let upstreamPort = choosePort(1814)
         let proxyPort = choosePort(1815)
-        let fixturePath = "/tmp/ignite_proxy_response_wire_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_response_wire_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
         writeTextFile(fixturePath, payload)
 
@@ -373,7 +604,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareBuffersUnknownLengthUploadToFileWhenRequested(): Unit {
         let upstreamPort = choosePort(1823)
         let proxyPort = choosePort(1829)
-        let fixturePath = "/tmp/ignite_proxy_chunked_upload_fixture.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_chunked_upload_fixture.txt").toString()
         let payload = buildLargeAsciiPayload()
 
         let upstream = App(config: Config(bodyLimit: 8 * 1024 * 1024))
@@ -432,7 +663,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareCreatesConfiguredTempDirAndCleansConcurrentBufferedUploads(): Unit {
         let upstreamPort = choosePort(1830)
         let proxyPort = choosePort(1836)
-        let tempRoot = "/tmp/ignite_proxy_buffered_upload_dir_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_buffered_upload_dir_${proxyPort}").toString()
         let tempDir = tempRoot + "/nested/body"
         let payload = buildLargeAsciiPayload()
 
@@ -505,10 +736,10 @@ public class ProxyMiddlewareTestSuite {
     }
 
     @TestCase
-    public func testProxyMiddlewareUsesTmpdirEnvForBufferedUnknownLengthUploadByDefault(): Unit {
+    public func testProxyMiddlewareUsesTmpdirEnvForExplicitBufferedUnknownLengthUpload(): Unit {
         let upstreamPort = choosePort(1832)
         let proxyPort = choosePort(1833)
-        let tempRoot = "/tmp/ignite_proxy_tmpdir_env_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_tmpdir_env_${proxyPort}").toString()
         let tempDir = tempRoot + "/env-body"
         let payload = buildLargeAsciiPayload()
         let envSnapshot = snapshotProxyTempEnv()
@@ -566,8 +797,8 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewarePrefersExplicitTempDirOverEnvDefault(): Unit {
         let upstreamPort = choosePort(1834)
         let proxyPort = choosePort(1835)
-        let envRoot = "/tmp/ignite_proxy_env_dir_${proxyPort}"
-        let explicitRoot = "/tmp/ignite_proxy_explicit_dir_${proxyPort}"
+        let envRoot = getTempDirectory().join("ignite_proxy_env_dir_${proxyPort}").toString()
+        let explicitRoot = getTempDirectory().join("ignite_proxy_explicit_dir_${proxyPort}").toString()
         let envDir = envRoot + "/env-body"
         let explicitDir = explicitRoot + "/explicit-body"
         let payload = buildLargeAsciiPayload()
@@ -630,9 +861,11 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRejectsBufferedUnknownLengthUploadOverLimit(): Unit {
         let upstreamPort = choosePort(1831)
         let proxyPort = choosePort(1837)
-        let fixturePath = "/tmp/ignite_proxy_chunked_upload_over_limit.txt"
+        let fixturePath = getTempDirectory().join("ignite_proxy_chunked_upload_over_limit.txt").toString()
         let payload = buildLargeAsciiPayload()
         let hits = ArrayList<String>()
+
+        _ = removeIfExists(fixturePath)
 
         let upstream = App(config: Config(bodyLimit: 8 * 1024 * 1024))
         upstream.post("/up/chunked-limit", { ctx =>
@@ -680,14 +913,15 @@ public class ProxyMiddlewareTestSuite {
         } finally {
             shutdownApp(upstream, upstreamFuture)
             shutdownApp(proxy, proxyFuture)
+            _ = removeIfExists(fixturePath)
         }
     }
 
     @TestCase
-    public func testProxyMiddlewareUsesTempFileFallbackForUnknownLengthUploadToHttpsTarget(): Unit {
+    public func testProxyMiddlewareStreamsUnknownLengthUploadForHttpsTargetByDefault(): Unit {
         let upstreamPort = choosePort(1844)
         let proxyPort = choosePort(1845)
-        let tempRoot = "/tmp/ignite_proxy_https_unknown_length_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_https_unknown_length_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildLargeAsciiPayload()
 
@@ -715,15 +949,14 @@ public class ProxyMiddlewareTestSuite {
             )
             @Assert(resp.status, UInt16(502))
             @Assert(contains(resp.bodyText, "Bad Gateway:"), true)
-            @Assert(resp.proxyRequestBodyMode, "temp-file-buffered")
-            @Assert(resp.proxyRequestBodyBytes, payload.size.toString())
+            @Assert(resp.proxyRequestBodyMode, "chunked-stream")
+            @Assert(resp.proxyRequestBodyBytes, "")
             @Assert(resp.proxyRequestBodyLimitBytes, "")
             @Assert(resp.proxyResponseBodyMode, "known-length-stream")
             @Assert(resp.proxyResponseBodyBytes, resp.bodyText.size.toString())
             @Assert(resp.proxyDownstreamBodyMode, "known-length-stream")
             @Assert(resp.proxyDownstreamBodyBytes, resp.bodyText.size.toString())
-            @Assert(exists(tempDir), true)
-            @Assert(Directory.isEmpty(tempDir), true)
+            @Assert(exists(tempDir), false)
         } finally {
             shutdownApp(proxy, proxyFuture)
             _ = removeIfExists(tempRoot, recursive: true)
@@ -734,7 +967,7 @@ public class ProxyMiddlewareTestSuite {
     public func testProxyMiddlewareRejectsHttpsUnknownLengthUploadWhenBufferedTempFileExceedsLimit(): Unit {
         let upstreamPort = choosePort(1846)
         let proxyPort = choosePort(1850)
-        let tempRoot = "/tmp/ignite_proxy_https_unknown_length_limit_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_https_unknown_length_limit_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildLargeAsciiPayload()
 
@@ -746,6 +979,7 @@ public class ProxyMiddlewareTestSuite {
             ProxyConfig(
                 "https://127.0.0.1:${upstreamPort}",
                 unknownLengthBodyTempDir: tempDir,
+                bufferUnknownLengthBodyToFile: true,
                 maxBufferedBodyBytes: payload.size / 2
             )
         ))
@@ -799,7 +1033,8 @@ public class ProxyMiddlewareTestSuite {
         try {
             let resp = sendRequestWithRetry(
                 "GET",
-                "http://127.0.0.1:${proxyPort}/proxy/missing-upstream"
+                "http://127.0.0.1:${proxyPort}/proxy/missing-upstream",
+                readTimeout: Duration.second * 5
             )
             @Assert(resp.status, UInt16(502))
             @Assert(contains(resp.bodyText, "Bad Gateway:"), true)
@@ -851,10 +1086,11 @@ public class ProxyMiddlewareTestSuite {
         method: String,
         url: String,
         body!: String = "",
-        headers!: Array<(String, String)> = []
+        headers!: Array<(String, String)> = [],
+        readTimeout!: Duration = Duration.second * 2
     ): ProxyResponseSnapshot {
         let client = RestClient(
-            readTimeout: Duration.second * 2,
+            readTimeout: readTimeout,
             writeTimeout: Duration.second * 2,
             poolSize: 2
         )
@@ -979,6 +1215,28 @@ public class ProxyMiddlewareTestSuite {
         throw Exception("failed to connect raw proxy test server: ${port} ${target}")
     }
 
+    func sendRawProxyHttpWithBodyWithRetry(
+        port: UInt16,
+        method: String,
+        target: String,
+        body: String,
+        headers!: Array<(String, String)> = []
+    ): ProxyRawHttpResponse {
+        var attempt: Int64 = 0
+        while (attempt < 20) {
+            try {
+                return sendRawProxyHttpWithBody(port, method, target, body, headers: headers)
+            } catch (_: Exception) {
+                if (attempt == 19) {
+                    throw Exception("failed to connect raw proxy test server: ${port} ${target}")
+                }
+                sleep(Duration.millisecond * 50)
+                attempt += 1
+            }
+        }
+        throw Exception("failed to connect raw proxy test server: ${port} ${target}")
+    }
+
     func sendRawProxyHttp(
         port: UInt16,
         method: String,
@@ -1011,6 +1269,41 @@ public class ProxyMiddlewareTestSuite {
         }
     }
 
+    func sendRawProxyHttpWithBody(
+        port: UInt16,
+        method: String,
+        target: String,
+        body: String,
+        headers!: Array<(String, String)> = []
+    ): ProxyRawHttpResponse {
+        let socket = TcpSocket(IPSocketAddress.parse("127.0.0.1:${port}"))
+        socket.connect()
+        try {
+            var request = "${method} ${target} HTTP/1.1\r\n"
+            request += "host: 127.0.0.1:${port}\r\n"
+            request += "content-length: ${body.toArray().size}\r\n"
+            for ((key, value) in headers) {
+                request += "${key}: ${value}\r\n"
+            }
+            request += "connection: close\r\n\r\n"
+            request += body
+            socket.write(request.toArray())
+
+            let buf = Array<UInt8>(4096, repeat: 0)
+            var raw = ""
+            while (true) {
+                let n = socket.read(buf)
+                if (n <= 0) {
+                    break
+                }
+                raw += String.fromUtf8(buf[..n])
+            }
+            parseRawProxyWireResponse(raw)
+        } finally {
+            socket.close()
+        }
+    }
+
     func shutdownApp(app: App, future: Future<Unit>): Unit {
         app.shutdown()
         try {
@@ -1020,10 +1313,39 @@ public class ProxyMiddlewareTestSuite {
         }
     }
 
+    func exposeProxyIoDriverLocalsAsTestHeaders(ctx: Ctx): Unit {
+        let _ = ctx
+            .setHeader("x-test-iodriver-selected", ctx.getLocal(IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-public-path", ctx.getLocal(IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-zero-copy", ctx.getLocal(IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-benchmark", ctx.getLocal(IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-shape", ctx.getLocal(IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-events", ctx.getLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY) ?? "")
+            .setHeader("x-test-iodriver-event-count", proxyIoDriverTypedEventCountLabel(ctx))
+            .setHeader("x-test-iodriver-event-first", proxyIoDriverTypedEventAt(ctx, 0))
+            .setHeader("x-test-iodriver-event-second", proxyIoDriverTypedEventAt(ctx, 1))
+    }
+
+    func proxyIoDriverTypedEventCountLabel(ctx: Ctx): String {
+        match (ctx.getLocalValue<ArrayList<String>>(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY)) {
+            case Some(events) => events.size.toString()
+            case None => "0"
+        }
+    }
+
+    func proxyIoDriverTypedEventAt(ctx: Ctx, index: Int64): String {
+        match (ctx.getLocalValue<ArrayList<String>>(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY)) {
+            case Some(events) =>
+                if (index >= 0 && index < events.size) {
+                    return events[index]
+                }
+                ""
+            case None => ""
+        }
+    }
+
     func choosePort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 43000 + ((nowMs + offset) % 10000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func snapshotProxyTempEnv(): ProxyTempEnvSnapshot {
@@ -1134,6 +1456,7 @@ public class ProxyMiddlewareTestSuite {
 
         let status = parseProxyStatusCode(lines[0])
         let headers = HashMap<String, String>()
+        let headerFields = ArrayList<(String, String)>()
         var i: Int64 = 1
         while (i < lines.size) {
             let line = lines[i]
@@ -1141,6 +1464,7 @@ public class ProxyMiddlewareTestSuite {
             if (colonIdx > 0) {
                 let key = line[..colonIdx].trimAscii().toAsciiLower()
                 let value = line[colonIdx + 1..line.size].trimAscii()
+                headerFields.add((key, value))
                 headers.add(key, value)
             }
             i += 1
@@ -1151,7 +1475,7 @@ public class ProxyMiddlewareTestSuite {
         } else {
             rawBody
         }
-        ProxyRawHttpResponse(status, headers, bodyText)
+        ProxyRawHttpResponse(status, headers, headerFields, bodyText)
     }
 
     func parseProxyStatusCode(statusLine: String): UInt16 {
@@ -1292,16 +1616,34 @@ public class ProxyMiddlewareTestSuite {
 class ProxyRawHttpResponse {
     let status: UInt16
     let headers: HashMap<String, String>
+    let headerFields: ArrayList<(String, String)>
     let bodyText: String
 
-    init(status: UInt16, headers: HashMap<String, String>, bodyText: String) {
+    init(
+        status: UInt16,
+        headers: HashMap<String, String>,
+        headerFields: ArrayList<(String, String)>,
+        bodyText: String
+    ) {
         this.status = status
         this.headers = headers
+        this.headerFields = headerFields
         this.bodyText = bodyText
     }
 
     func header(name: String): ?String {
         headers.get(name.trimAscii().toAsciiLower())
+    }
+
+    func headerValues(name: String): ArrayList<String> {
+        let values = ArrayList<String>()
+        let normalizedName = name.trimAscii().toAsciiLower()
+        for ((candidateName, value) in headerFields) {
+            if (candidateName == normalizedName) {
+                values.add(value)
+            }
+        }
+        values
     }
 }
 

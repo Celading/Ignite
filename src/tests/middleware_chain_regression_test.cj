@@ -6,7 +6,6 @@ import ignite.middleware.*
 import ignite.governance.AuditConfig
 import ignite.security.{resetSecurityMetrics, securityMetricsSnapshot}
 import std.collection.ArrayList
-import std.time.DateTime
 
 @Test
 public class MiddlewareChainRegressionTestSuite {
@@ -115,9 +114,7 @@ public class MiddlewareChainRegressionTestSuite {
     }
 
     func choosePort(offset: Int64): UInt16 {
-        let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-        let raw = 36000 + ((nowMs + offset) % 10000)
-        UInt16(raw)
+        reserveServerEngineAbstractionLoopbackPort()
     }
 
     func contains(text: String, target: String): Bool {

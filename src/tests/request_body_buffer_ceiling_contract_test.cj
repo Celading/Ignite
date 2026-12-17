@@ -4,10 +4,16 @@ import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.io.InputStream
-import stdx.net.http.{HttpContext, HttpHeaders, WebSocket}
+import stdx.net.http.HttpHeaders
 
 @Test
 public class RequestBodyBufferCeilingContractTestSuite {
+    @TestCase
+    public func testMaxRequestBodySizeAliasMapsToBodyLimit(): Unit {
+        let config = Config(maxRequestBodySize: 8)
+        @Assert(config.bodyLimit, Int64(8))
+    }
+
     @TestCase
     public func testBodyBytesThrowsBufferedOverflowExceptionWithLimitMetadata(): Unit {
         let carrier = RequestBodyOverflowTestCarrier("POST", "/overflow", "123456789")
@@ -76,14 +82,6 @@ class RequestBodyOverflowTestCarrier <: CurrentRequestCarrier {
         responseHeaders.get(name.trimAscii().toAsciiLower())
     }
 
-    public override func rawHttpContext(): HttpContext {
-        throw Exception("raw HttpContext should not be required for request body overflow tests")
-    }
-
-    public override func upgradeWebSocketRaw(): WebSocket {
-        throw Exception("websocket upgrade should not run in request body overflow tests")
-    }
-
     public override func openResponseTransportWriterRaw(): ResponseTransportWriter {
         throw Exception("response transport writer should not open in request body overflow tests")
     }
@@ -125,10 +123,17 @@ class RequestBodyOverflowTestCarrier <: CurrentRequestCarrier {
         None
     }
 
-    public override func requestHeaders(): HttpHeaders {
-        let headers = HttpHeaders()
-        headers.add("content-length", requestBytes.size.toString())
-        headers
+    public override func requestHeaderFields(): Array<(String, String)> {
+        [("content-length", requestBytes.size.toString())]
+    }
+
+    public override func requestTrailerValue(key: String): ?String {
+        let _ = key
+        None
+    }
+
+    public override func requestTrailerFields(): Array<(String, String)> {
+        []
     }
 
     public override func requestBodyStream(): InputStream {
@@ -147,8 +152,8 @@ class RequestBodyOverflowTestCarrier <: CurrentRequestCarrier {
         responseHeaders.add(key.trimAscii().toAsciiLower(), value)
     }
 
-    public override func addResponseHeaders(headers: HttpHeaders): Unit {
-        let _ = headers
+    public override func addResponseHeader(key: String, value: String): Unit {
+        responseHeaders.add(key.trimAscii().toAsciiLower(), value)
     }
 
     public override func setResponseString(body: String): Unit {

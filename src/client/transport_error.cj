@@ -303,7 +303,20 @@ func buildClientObserveSnapshot(
 
 
 func classifyTransportErrorFamily(origin: Exception): String {
+    match (origin) {
+        case _: ClientCancellationException => return "CANCELLED"
+        case _: ClientDownloadResumeException => return "PROTOCOL"
+        case _: ClientRedirectPolicyException => return "PROTOCOL"
+        case _ => ()
+    }
     let msg = origin.message.toAsciiLower()
+    if (containsTransportStr(msg, "native h2 network") && containsTransportTimeoutHint(msg)) {
+        return "TIMEOUT"
+    }
+    if (containsTransportStr(msg, "native h1 network") ||
+        containsTransportStr(msg, "native h2 network")) {
+        return "NETWORK"
+    }
     let hasCrypto = containsTransportStr(msg, "crypto")
     let hasDecrypt = containsTransportStr(msg, "decrypt")
     let hasEnvelope = containsTransportStr(msg, "envelope")
@@ -335,7 +348,30 @@ func classifyTransportErrorPhase(origin: Exception, phaseHint: String): String {
     if (phaseHint.size > 0) {
         return phaseHint
     }
+    match (origin) {
+        case _: ClientDownloadResumeException => return "response_validate"
+        case redirect: ClientRedirectPolicyException => return redirect.phase
+        case _ => ()
+    }
     let msg = origin.message.toAsciiLower()
+    if (containsTransportStr(msg, "native h1 network connect")) {
+        return "connect"
+    }
+    if (containsTransportStr(msg, "native h1 network write")) {
+        return "write"
+    }
+    if (containsTransportStr(msg, "native h1 network read")) {
+        return "read"
+    }
+    if (containsTransportStr(msg, "native h2 network connect")) {
+        return "connect"
+    }
+    if (containsTransportStr(msg, "native h2 network write")) {
+        return "write"
+    }
+    if (containsTransportStr(msg, "native h2 network read")) {
+        return "read"
+    }
     if (containsTransportStr(msg, "tls must be configured") || containsTransportStr(msg, "https requests are sent")) {
         return "handshake"
     }
@@ -366,7 +402,26 @@ func classifyTransportErrorPhase(origin: Exception, phaseHint: String): String {
 }
 
 func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: String): String {
+    if (family == "CANCELLED") {
+        return "client_cancelled"
+    }
+    if (family == "PROTOCOL" && phase == "response_validate") {
+        return "resume_response_invalid"
+    }
     let msg = origin.message.toAsciiLower()
+    if (family == "PROTOCOL" && phase == "request_prepare" &&
+        containsTransportStr(msg, "redirect_backend_unsupported")) {
+        return "redirect_backend_unsupported"
+    }
+    if (family == "PROTOCOL" && phase == "redirect_policy") {
+        if (containsTransportStr(msg, "redirect_cross_origin_denied")) {
+            return "redirect_cross_origin_denied"
+        }
+        if (containsTransportStr(msg, "redirect_limit_exceeded")) {
+            return "redirect_limit_exceeded"
+        }
+        return "redirect_policy_rejected"
+    }
     if (family == "CRYPTO") {
         if (containsTransportStr(msg, "unavailable")) {
             return "crypto_unavailable"
@@ -407,12 +462,24 @@ func classifyTransportErrorCauseCode(origin: Exception, family: String, phase: S
         if (containsTransportStr(msg, "refused")) {
             return "connection_refused"
         }
+        if (phase == "read") {
+            return "read_error"
+        }
+        if (phase == "write") {
+            return "write_error"
+        }
         return "connect_error"
     }
     "unknown_error"
 }
 
 func classifyTransportConnectionConsumed(family: String, phase: String): Bool {
+    if (family == "PROTOCOL" && phase == "response_validate") {
+        return true
+    }
+    if (family == "PROTOCOL" && phase == "redirect_policy") {
+        return true
+    }
     if (phase == "read" || phase == "write") {
         return true
     }

@@ -1,5 +1,117 @@
 # Ignite Changelog
 
+## Ignite `0800`
+> Native H1 default, native H2 preview, SeaJson streaming JSON, and hosted dependency closure
+
+### Unreleased — security and correctness repair
+
+- Add a shared `ignite.contract.echo.v1` Contract-to-Wire sample: one typed request, response and error contract is consumed by both a Server route and the Ignite Client over a real loopback socket, with success, malformed JSON, wrong content type, refused connection and post-error recovery checks.
+
+- Create request-local storage on first write and pass resolved route parameters and handlers directly into the dispatch context. Preserve string/typed value replacement and isolation between requests while avoiding unused containers.
+
+- Windows 10 x64 with Cangjie 1.1.3 / stdx 1.1.3.1: all 1763 tests and an independent library-source consumer build pass. Fix temporary paths, HTTP-date parsing, failed-connect cleanup and H2/WebSocket terminal writes. Enable O2 for Windows; low-concurrency throughput and tail latency remain separate evaluation criteria, without a general performance-lead claim.
+
+- Pin the existing SeaJson/lisi revisions instead of following moving refs.
+
+- Require explicit session-bound CSRF tokens; atomically validate sessions; isolate response caches and preserve response metadata; reserve idempotent work atomically.
+- Preserve route-specific parameter names and strict trailing slashes; maintain HPACK dynamic state through refused HEADERS/CONTINUATION.
+- Enforce Config.concurrency at native listener connection admission and restore capacity after close.
+- Custom session/cache/idempotency stores require the new safety contracts. See manual/docs-md/middleware-hardening.md for migration, streaming and failure limits.
+
+- Use transport body-size metadata for cache eligibility, including H2 DATA without Content-Length; expose non-consuming Ctx.requestBodySize and bypass unknown sizes.
+- Align the cjpm.toml Linux/macOS stdx directory names from the old `*_llvm` names to the stdx 1.2.x `*_cjnative` layout and bump the pinned lisi revision; clean stdx layouts no longer need a directory alias.
+- Bump the pinned lisi revision: `lisi.net.TlsTool` now wraps the raw DER in `RawPemPrivateKey`, bypassing the `GeneralPrivateKey.decodeFromPem` -> `GeneralPrivateKey.describe` SIGABRT on stdx 1.2.0.1.
+
+### v0.8.17 `Ignite Preview`
+
+- `=Boundary` Freeze the current IG0900 verified-platform scope to macOS arm64; declared Linux, Windows, and OpenHarmony targets remain available for experiments but are not a current support promise without matching native build/test and package-consumer evidence
+- `=Validation` The exact Cangjie 1.1.3 Linux x86_64 replay stopped at the low-memory host-capacity gate without compiler diagnostics; this is neither platform acceptance nor an Ignite failure and can reopen only as a future named platform packet
+- `+Validation` Remove hard-coded macOS temporary-directory, Darwin arm64 stdx, and Homebrew OpenSSL assumptions from native-platform and source-bundle consumer receipts; every declared target must exactly match `cjc -v`, the consumer reuses that target configuration, and explicit environment repair is recorded separately
+- `=Docs` Reframe platform acceptance for the static-library deliverable: desktop/server targets require native build/test and package-projection consumer receipts; signing, install, launch, and device proof belong only to applicable downstream app integration, and `not-applicable` is not a pass
+- `=Docs` Grade the trilingual platform matrix as current-host verified, release-baseline built, target-declared/receipt-pending, or undeclared; remove unsupported all-green and OpenHarmony x86_64 certification wording, and state that a target is not build/test/package/install/device acceptance
+- `=Docs` Extend the trilingual README with the 0.8.16 capability boundaries, and document Native H1 100/417, typed request admission, plus ClientResponse owned-header compatibility in the Manual
+- `=Docs` Split the sample index into getting-started, advanced, and maintainer verification tracks; add standalone README files for middleware, dualport, Native H2 interop, proxy, Brotli, and Zstd so every sample directory has a public role
+- `=Docs` Replace the docs-web placeholder with an auditable route/source map, and remove worktree, internal-role, and internal-process wording from public docs and scripts
+- `+Validation` Recheck Markdown relative links, public external links, all shell/Node script syntax, version surfaces, internal-term leakage, build, and full serial regression before tagging
+- `=Boundary` Center upload, public indexing, and a fresh consumer are distinct states; until public indexing is confirmed, README keeps `0.7.7` as the center-stable version and `0.8.17` as a hosted-branch Preview
+- `=Misc` Package metadata, framework constant, banner, Benchmark, trilingual README, and the 0800 Manual are aligned to `0.8.17`
+
+### v0.8.16 `Ignite Preview`
+
+- `+Feature` Promote accepted product checkpoint `e99283f`, including bounded H2 deadline/priority/admission, handler-time HEADERS/DATA, complete SSE lifecycle, response transforms, and pre-header reconnect replay
+- `+Security` Complete bounded Native H1 Server/Client request-target, authority, framing, metadata, trailer, timeout, typed-error, and `Expect: 100-continue` containment
+- `=Boundary` ClientResponse, request/response headers, WebSocket upgrade, and raw-context compatibility move behind Ignite-owned seams; stdx live WebSocket remains blocked by a provider/runtime abort and is not certified
+- `+Validation` The product checkpoint passed build plus full serial `1660/1660`; the release candidate reruns build, regression, and public-leak checks before push
+- `=Boundary` This remains a Preview checkpoint; center publication, tag, hosted Release, main merge, LTS, production-network matrices, and complete platform certification are not claimed by 0.8.16
+- `=Misc` Package metadata, framework constant, banner, Benchmark, trilingual README, and the 0800 Manual are aligned to `0.8.16`
+
+### v0.8.7 `Ignite Preview`
+
+- `+Feature` Native H2 completes RFC 7541 HPACK Huffman 256-octet decoding, encode-when-smaller output, EOS/padding validation, sensitive-header never-index policy, and a bounded dynamic table
+- `+Feature` Native TLS H2 ingress is wired into the existing runtime, with H2 response streaming, graceful drain, and bounded multiplex sessions
+- `+Feature` Explicit cleartext/TLS H2 sessions provide independent concurrent stream leases plus buffered, exact-length, and EOF-terminated unknown-length one-pass request streams
+- `+Feature` H2 `ctx.jsonWrite(...)` reuses a bounded producer and flow-controlled DATA path instead of aggregating a complete JSON carrier before the handler returns
+- `+Feature` Consume the lisi transport contract across stream/lifecycle/backpressure adapter boundaries, and harden compression identity refusal plus private precompressed-representation trust
+- `+Validation` This release promotes accepted development checkpoint `036383d`; clean update, build, full serial tests, and public-leak audit are rerun before the review branch is published
+- `=Boundary` System CA, automatic replay, per-stream deadline/priority, H2 WebSocket, complete Brotli/Zstd entropy coding, final scheduling/default flip, tag, Release, main merge, and LTS remain unclaimed
+- `=Misc` Package metadata, framework constant, banner, Benchmark, trilingual README, 0800 Manual, and bilingual changelog are aligned to `0.8.7`
+
+### v0.8.2 `Ignite Preview`
+
+- `+Feature` Native TLS H1/H2 client pools now enforce a default 30-second idle bound, exact-policy reuse, expiry/close retirement, and instance-local lifecycle snapshots
+- `+Feature` Cleartext native H1 exposes stable backend policy, final selection/fallback reasons, connection/request counters, and contains expected timeout/reset termination at the connection-task boundary
+- `+Feature` Native H1, Jingui accepted transport, and Native H2 share one form-query component decode, avoiding application-side compensating double decode
+- `+Feature` Native H1 WebSocket adds complete-message bounds, strict RSV/opcode/masking/length/UTF-8/Close admission, fragmentation, subprotocol selection, and serialized concurrent writers
+- `+Validation` WebSocket focused `14/14`, full serial `1537/1537`, and the repository h2spec profile `145 passed / 1 skipped / 0 failed`; canonical regression/build are rerun before publication
+- `=Boundary` WSS, H2 extended CONNECT, permessage-deflate, client Dialer, system CA, TLS1.2/resumption, mTLS, browser/proxy/long-window matrices, and lisi broker/provider acceptance remain open
+- `=Misc` Package metadata, framework constant, banner, Benchmark, trilingual README, 0800 Manual, and bilingual changelog are aligned to `0.8.2`
+
+### v0.8.1 `Ignite Preview`
+
+- `+Security` Default Native H1 now returns a fixed bodyless `408 Request Timeout` when `readHeaderTimeout` expires before the request head is complete, then closes that connection while leaving the listener available
+- `=Boundary` The fixed 408 covers only request-head waiting; incomplete EOF, peer abort, body-stage timeout, handler failure, and custom error bodies remain distinct
+- `+Security` Default Native H1 now uses typed request-head classification to return fixed bodyless `414 URI Too Long`, `431 Request Header Fields Too Large`, or `505 HTTP Version Not Supported`, then closes that connection while leaving the listener available
+- `=Boundary` 414 covers request-target/request-line limits, 431 covers request-head byte or field-count limits, and 505 covers unsupported HTTP versions; this does not add custom error bodies or body-stage error policy
+- `+Security` Default Native H1 now returns a fixed bodyless `400 Bad Request` for complete requests explicitly rejected by head/session parsing or request-target dispatch validation, then closes that connection
+- `=Boundary` The fixed 400 path excludes incomplete EOF, header timeout, peer abort, handler failure, and a custom error-page API
+- `+Security` Default Native H1 now rejects `CONNECT` without authority-form, authority-form on non-`CONNECT` methods, and asterisk-form on non-`OPTIONS` methods before App dispatch
+- `=Boundary` Valid `CONNECT authority`, `OPTIONS *`, resource-specific `OPTIONS /path`, and ordinary origin/absolute-form routing remain compatible; this does not implement CONNECT tunneling or proxy forwarding
+- `+Performance` Optional buffered compression now requires at least `64` bytes of net savings by default; marginal gains fall back to identity, material gains stay encoded, and `minSavingsBytes` is configurable
+- `=Boundary` Mandatory coding still wins when identity is refused; this policy does not enable dynamic Brotli/Zstd by default or claim general entropy coding
+- `+Security` The explicit Native H1 client now accepts only valid HTTP status codes in `100..599`; an ordinary REST path fails before body exposure and retires the connection when it receives `101 Switching Protocols`
+- `=Boundary` Cleartext and Native TLS H1 share this status/Upgrade containment; this does not add upgraded-transport ownership, a WebSocket API, or complete HTTP interoperability certification
+- `+Security` The explicit Native H1 client now validates chunked response trailer lines, names, and values under a 65536-byte aggregate trailer budget before a connection can return to its pool
+- `=Boundary` Cleartext and Native TLS H1 share trailer validation and budgeting; malformed trailers retire the connection without adding a public trailer-access API or claiming complete HTTP/proxy certification
+- `+Security` The explicit Native H1 client now requires an `HTTP/1.1` response version and rejects colonless field lines, invalid field names, plus NUL, DEL, and other forbidden field-value controls before exposing a response body
+- `=Boundary` Cleartext and Native TLS H1 share this response-head parser; valid RFC token punctuation and horizontal-tab whitespace remain accepted, while malformed connections are retired without claiming complete HTTP or proxy interoperability certification
+- `+Security` The explicit Native H1 client now rejects `Transfer-Encoding + Content-Length`, conflicting duplicate `Content-Length`, and unsupported transfer coding before exposing a response body; cleartext and Native TLS H1 share the same decision
+- `=Boundary` Equal duplicate `Content-Length` values remain accepted; malformed-response connections are retired instead of pooled, without claiming complete HTTP interoperability certification
+- `+Security` The default Native H1 path now requires exactly one non-empty Host per HTTP/1.1 request and rejects comma-joined authority plus forbidden control bytes in request field values
+- `=Boundary` Malformed requests receive a fixed bodyless 400 and close their current connection before App dispatch; this does not claim independent proxy-chain certification
+- `+Feature` Explicit cleartext and Native TLS H2 sessions can opt into bounded pre-response broken-transport replay for idempotent buffered requests through `sendWithRetry(..., reconnectOnConnectionFailure: true)`, then continue using the replacement session
+- `=Boundary` Reconnect requires an idle session and remains off by default; active leases, one-pass/non-idempotent requests, and response-body failures after a head are never migrated or replayed
+- `+Feature` Add `ResponseTransportTransformFactory`, `Ctx.registerResponseTransportTransform(...)`, and `responseTransportTransformMiddleware(...)` so plain `transportWriter()` calls can compose fresh stateful transforms in response-onion order
+- `=Boundary` Transform registration freezes when the first transport writer opens; this does not automatically wrap `writer()`, SSE, sendStream/pull JSON, or integrate the existing compression-policy middleware
+- `+Feature` Buffered and streamed dynamic gzip/deflate responses now use an Ignite-owned safe Cangjie DEFLATE/GZIP codec; product paths no longer construct `stdx.compress.zlib` codecs
+- `+Feature` Buffered responses use fixed Huffman coding with bounded LZ77 matching; streamed responses emit incremental stored blocks without capturing the complete response
+- `+Feature` Brotli/Zstd remain available through precompressed `.br` / `.zst` static representations while preserving Range, HEAD, Vary, and MIME semantics
+- `=Boundary` The native codec currently prioritizes safety and protocol correctness; higher compression ratios, dictionaries, SIMD, and dynamic Brotli/Zstd remain later performance/provider work
+- `=Misc` Package metadata, framework version, banner fixtures, trilingual README, and bilingual changelog are aligned to `0.8.1`
+
+### v0.8.0 `Ignite Preview`
+
+- `+Feature` Cleartext servers default to Ignite native H1 while preserving `serverPreferredBackendHint: "stdx-default"` rollback
+- `+Feature` The native H1 client covers connection reuse, streamed request/response bodies, timeouts, redirects, and real client/server loopback
+- `+Feature` Native H2 server/client provide bounded multiplexing, dual-window flow control, non-dropping DATA queues, and RST/GOAWAY/timeout/peer-close lifecycle slices
+- `+Feature` Native H1 WebSocket and SSE have real wire regressions; H2 extended CONNECT remains outside this release
+- `+Feature` SeaJson `JsonWriterEncodable` and `SeaJsonWriter` can serialize incrementally through OutputStream instead of forcing every JSON API through a complete String
+- `+Feature` Static assets support precompressed `.br` / `.zst` selection; dynamic gzip/deflate retain the current provider boundary
+- `=Dependency` Release dependencies now consume hosted GitCode JinguiSSL Contract and SeaJson, verified by a clean consumer build
+- `=Docs` Trilingual README, the 0800 manual preview, H2 sample guidance, and a dedicated 0800 web entry are synchronized
+- `=Boundary` HTTPS keeps the stable stdx TLS path by default; JinguiSSL native TLS/ALPN remains explicit experimental opt-in
+- `=Boundary` Native H2 does not yet claim browser-matrix, complete h2spec, dynamic HPACK, production TLS default, or release-grade closure
+- `=Misc` Package metadata, framework version constant, and banner fixtures are aligned to `0.8.0`
+
 ## Ignite `0700`
 > Asset compression, collaboration governance, and H1/H2 truth closeout
 

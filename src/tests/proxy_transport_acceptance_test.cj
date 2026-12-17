@@ -1,20 +1,20 @@
 package ignite.tests
 
+import std.env.getTempDirectory
 import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.fs.{Directory, exists, removeIfExists}
 import std.net.{IPSocketAddress, TcpSocket}
-import std.time.DateTime
 import stdx.net.tls.TlsClientConfig
 
 @Test
 public class ProxyTransportAcceptanceTestSuite {
     @TestCase
-    public func testHttpsUnknownLengthUploadFallsBackToTempFileBuffering(): Unit {
+    public func testHttpsUnknownLengthUploadExplicitlyFallsBackToTempFileBuffering(): Unit {
         let upstreamPort = chooseProxyAcceptancePort(441)
         let proxyPort = chooseProxyAcceptancePort(445)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_https_unknown_length_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_https_unknown_length_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
 
@@ -25,6 +25,7 @@ public class ProxyTransportAcceptanceTestSuite {
         proxy.use(proxyMiddleware(
             ProxyConfig(
                 "https://127.0.0.1:${upstreamPort}",
+                bufferUnknownLengthBodyToFile: true,
                 unknownLengthBodyTempDir: tempDir
             )
         ))
@@ -62,7 +63,7 @@ public class ProxyTransportAcceptanceTestSuite {
     public func testHttpsUnknownLengthUploadRejectsBufferedOverLimit(): Unit {
         let upstreamPort = chooseProxyAcceptancePort(446)
         let proxyPort = chooseProxyAcceptancePort(449)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_https_unknown_length_limit_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_https_unknown_length_limit_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
         let maxBufferedBodyBytes = payload.size / 2
@@ -74,6 +75,7 @@ public class ProxyTransportAcceptanceTestSuite {
         proxy.use(proxyMiddleware(
             ProxyConfig(
                 "https://127.0.0.1:${upstreamPort}",
+                bufferUnknownLengthBodyToFile: true,
                 unknownLengthBodyTempDir: tempDir,
                 maxBufferedBodyBytes: maxBufferedBodyBytes
             )
@@ -116,7 +118,7 @@ public class ProxyTransportAcceptanceTestSuite {
         //   is a transport-level 502 (connection refused), NOT the old boundary error.
         let upstreamPort = chooseProxyAcceptancePort(461)
         let proxyPort = chooseProxyAcceptancePort(465)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_tls_seam_bypass_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_tls_seam_bypass_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
 
@@ -159,15 +161,14 @@ public class ProxyTransportAcceptanceTestSuite {
                     // Expected: a transport-level error (connection refused, timeout, etc.)
                     ()
             }
-            @Assert(resp.proxyRequestBodyMode, "temp-file-buffered")
-            @Assert(resp.proxyRequestBodyBytes, payload.size.toString())
+            @Assert(resp.proxyRequestBodyMode, "chunked-stream")
+            @Assert(resp.proxyRequestBodyBytes, "")
             @Assert(resp.proxyRequestBodyLimitBytes, "")
             @Assert(resp.proxyResponseBodyMode, "known-length-stream")
             @Assert(resp.proxyResponseBodyBytes, resp.bodyText.size.toString())
             @Assert(resp.proxyDownstreamBodyMode, "known-length-stream")
             @Assert(resp.proxyDownstreamBodyBytes, resp.bodyText.size.toString())
-            @Assert(exists(tempDir), true)
-            @Assert(Directory.isEmpty(tempDir), true)
+            @Assert(exists(tempDir), false)
         } finally {
             shutdownProxyAcceptanceApp(proxy, proxyFuture)
             _ = removeIfExists(tempRoot, recursive: true)
@@ -181,7 +182,7 @@ public class ProxyTransportAcceptanceTestSuite {
         // This is the control — it must pass to prove the active-seam test
         // above is a genuinely different failure mode.
         let proxyPort = chooseProxyAcceptancePort(475)
-        let tempRoot = "/tmp/ignite_proxy_acceptance_old_missing_tls_boundary_${proxyPort}"
+        let tempRoot = getTempDirectory().join("ignite_proxy_acceptance_old_missing_tls_boundary_${proxyPort}").toString()
         let tempDir = tempRoot + "/https-body"
         let payload = buildProxyAcceptancePayload()
 
@@ -212,15 +213,14 @@ public class ProxyTransportAcceptanceTestSuite {
             @Assert(proxyAcceptanceContains(resp.bodyText, "Bad Gateway:"), true)
             // Old boundary: no TlsClientConfig → stdx HTTP engine rejects https
             @Assert(proxyAcceptanceContains(resp.bodyText, "TLS must be configured"), true)
-            @Assert(resp.proxyRequestBodyMode, "temp-file-buffered")
-            @Assert(resp.proxyRequestBodyBytes, payload.size.toString())
+            @Assert(resp.proxyRequestBodyMode, "chunked-stream")
+            @Assert(resp.proxyRequestBodyBytes, "")
             @Assert(resp.proxyRequestBodyLimitBytes, "")
             @Assert(resp.proxyResponseBodyMode, "known-length-stream")
             @Assert(resp.proxyResponseBodyBytes, resp.bodyText.size.toString())
             @Assert(resp.proxyDownstreamBodyMode, "known-length-stream")
             @Assert(resp.proxyDownstreamBodyBytes, resp.bodyText.size.toString())
-            @Assert(exists(tempDir), true)
-            @Assert(Directory.isEmpty(tempDir), true)
+            @Assert(exists(tempDir), false)
         } finally {
             shutdownProxyAcceptanceApp(proxy, proxyFuture)
             _ = removeIfExists(tempRoot, recursive: true)
@@ -455,9 +455,7 @@ func proxyAcceptanceContains(text: String, target: String): Bool {
 }
 
 func chooseProxyAcceptancePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 60000 + ((nowMs + offset) % 4000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }
 
 func shutdownProxyAcceptanceApp(app: App, future: Future<Unit>): Unit {

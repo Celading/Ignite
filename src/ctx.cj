@@ -4,9 +4,9 @@ import std.collection.{ArrayList, HashMap}
 import std.io.{InputStream}
 import std.fs.{exists, File, FileInfo, OpenMode, removeIfExists}
 import std.unicode.*
+import ignite.api2
 import ignite.security
 import stdx.net.http.HttpContext
-import stdx.encoding.json.JsonValue
 import stdx.encoding.json.stream.{
     JsonWriter as StdxJsonWriter,
     JsonReader as StdxJsonReader
@@ -22,6 +22,16 @@ public class BufferedRequestBodyTooLargeException <: Exception {
         this.attemptedBytes = attemptedBytes
     }
 }
+
+public let IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY: String = "__ignite_io_driver_selected"
+public let IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY: String = "__ignite_io_driver_public_path"
+public let IGNITE_IO_DRIVER_RISK_LEVEL_LOCAL_KEY: String = "__ignite_io_driver_risk_level"
+public let IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY: String = "__ignite_io_driver_benchmark_required"
+public let IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY: String = "__ignite_io_driver_zero_copy_claim"
+public let IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY: String = "__ignite_io_driver_transfer_shape"
+public let IGNITE_IO_DRIVER_RUNTIME_LIMITATIONS_LOCAL_KEY: String = "__ignite_io_driver_runtime_limitations"
+public let IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY: String = "__ignite_io_driver_event_log"
+public let IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY: String = "__ignite_io_driver_event_list"
 
 class LimitedRequestBodyInputStream <: InputStream & Resource {
     let _upstream: InputStream
@@ -107,12 +117,13 @@ class CachedRequestBodyReplayInputStream <: InputStream & Resource {
 public class Ctx {
     let _currentRequestCarrier: CurrentRequestCarrier
     let _app: App
-    var _params: HashMap<String, String> = HashMap<String, String>()
-    var _responseHeaders: HashMap<String, String> = HashMap<String, String>()
-    var _locals: HashMap<String, String> = HashMap<String, String>()
-    var _localValues: HashMap<String, Any> = HashMap<String, Any>()
+    var _params: HashMap<String, String>
+    var _responseHeaders: ?HashMap<String, String> = None
+    let _responseHeaderEntries = ArrayList<(String, String)>()
+    var _locals: ?HashMap<String, String> = None
+    var _localValues: ?HashMap<String, Any> = None
     var _route: ?Route = None
-    var _handlers: ArrayList<Handler> = ArrayList<Handler>()
+    var _handlers: ArrayList<Handler>
     var _handlerIndex: Int64 = -1
     var _responded: Bool = false
     var _statusCode: UInt16 = 200
@@ -121,10 +132,28 @@ public class Ctx {
     var _multipartForm: ?MultipartForm = None
     var _responseBody: ?String = None
     var _pathOverride: ?String = None
+    var _trustedPrecompressedEncoding: ?String = None
+    let _responseTransportTransformFactories: ArrayList<ResponseTransportTransformFactory> =
+        ArrayList<ResponseTransportTransformFactory>()
+    var _responseTransportTransformsFrozen: Bool = false
 
     public init(currentRequestCarrier: CurrentRequestCarrier, app: App) {
         this._currentRequestCarrier = currentRequestCarrier
         this._app = app
+        this._params = HashMap<String, String>()
+        this._handlers = ArrayList<Handler>()
+    }
+
+    init(
+        currentRequestCarrier: CurrentRequestCarrier,
+        app: App,
+        params: HashMap<String, String>,
+        handlers: ArrayList<Handler>
+    ) {
+        this._currentRequestCarrier = currentRequestCarrier
+        this._app = app
+        this._params = params
+        this._handlers = handlers
     }
 
     // ── Request accessors ──
@@ -186,6 +215,16 @@ public class Ctx {
 
     public func header(key: String): ?String {
         _currentRequestCarrier.requestHeaderValue(key)
+    }
+
+    public func trailer(key: String): ?String {
+        _currentRequestCarrier.requestTrailerValue(key)
+    }
+
+    /// Known transport body size; None means unknown, not an empty body.
+    /// This reads metadata without consuming the request stream.
+    public func requestBodySize(): ?Int64 {
+        _currentRequestCarrier.requestBodySize()
     }
 
     public func requestBody(): InputStream {
@@ -275,7 +314,7 @@ public class Ctx {
     }
 
     public func cookies(name: String): ?String {
-        match (_locals.get("__ignite_cookie_dec_${name}")) {
+        match (getLocal("__ignite_cookie_dec_${name}")) {
             case Some(v) => return Some(v)
             case None => ()
         }
@@ -347,32 +386,64 @@ public class Ctx {
         this
     }
 
+    /// Append one response header value without replacing existing values.
+    public func addHeader(key: String, value: String): Ctx {
+        addResponseHeaderTracked(key, value)
+        this
+    }
+
     public func json(body: String): Ctx {
         setResponseHeaderTracked("content-type", "application/json; charset=utf-8")
-        _currentRequestCarrier.setResponseString(body)
-        _responded = true
-        _responseBody = body
+        sendTextResponse(body)
         this
     }
 
     public func sendString(body: String): Ctx {
-        setResponseHeaderTracked("content-type", "text/plain; charset=utf-8")
-        _currentRequestCarrier.setResponseString(body)
-        _responded = true
-        _responseBody = body
+        if (responseHeader("content-type").isNone()) {
+            setResponseHeaderTracked("content-type", "text/plain; charset=utf-8")
+        }
+        sendTextResponse(body)
         this
     }
 
     public func html(body: String): Ctx {
         setResponseHeaderTracked("content-type", "text/html; charset=utf-8")
-        _currentRequestCarrier.setResponseString(body)
-        _responded = true
-        _responseBody = body
+        sendTextResponse(body)
         this
     }
 
     public func send(data: Array<UInt8>): Ctx {
+        if (let Some(plan) <- currentMandatoryStreamCompressionPlan(this)) {
+            let declaredEncoding = (responseHeader("content-encoding") ?? "").trimAscii().toAsciiLower()
+            if (declaredEncoding.size > 0) {
+                if (!isTrustedPrecompressedEncoding(this, declaredEncoding, plan)) {
+                    rejectMandatoryStreamCompressionFallback(406)
+                    return this
+                }
+            } else {
+                try {
+                    let compressed = compressStreamPlanBytes(data, plan)
+                    applyStreamCompressionHeaders(plan)
+                    setResponseHeaderTracked("content-length", "${compressed.size}")
+                    _currentRequestCarrier.setResponseBytes(compressed)
+                } catch (_: Exception) {
+                    rejectMandatoryStreamCompressionFallback(500)
+                }
+                _responded = true
+                return this
+            }
+        }
         _currentRequestCarrier.setResponseBytes(data)
+        _responded = true
+        this
+    }
+
+    /// Send a reusable body that was encoded or copied once at construction.
+    public func sendPrepared(body: PreparedResponseBody): Ctx {
+        if (let Some(_) <- currentMandatoryStreamCompressionPlan(this)) {
+            return send(body.copyBytes())
+        }
+        applyPreparedResponseBody(_currentRequestCarrier, body)
         _responded = true
         this
     }
@@ -382,6 +453,7 @@ public class Ctx {
         contentType!: String = "application/octet-stream",
         contentLength!: ?Int64 = None
     ): Ctx {
+        recordIoDriverProbeForHttpStream("http-response", false)
         var effectiveStream = stream
         var effectiveContentLength = contentLength
         let headRequest = isHeadRequest(method)
@@ -390,22 +462,18 @@ public class Ctx {
         if (normalizedType.size > 0) {
             setResponseHeaderTracked("content-type", normalizedType)
         }
+        if (let Some(plan) <- currentMandatoryStreamCompressionPlan(this)) {
+            let declaredEncoding = (responseHeader("content-encoding") ?? "").trimAscii().toAsciiLower()
+            if (declaredEncoding.size > 0 && !isTrustedPrecompressedEncoding(this, declaredEncoding, plan)) {
+                closeStreamIfResource(stream)
+                rejectMandatoryStreamCompressionFallback(406)
+                return this
+            }
+        }
         if (let Some(plan) <- currentStreamCompressionPlan(this, contentLength)) {
             effectiveStream = wrapStreamWithCompressionPlan(stream, plan)
             effectiveContentLength = None
-            if (plan.setVaryHeader) {
-                let existingVary = responseHeader("vary") ?? ""
-                let mergedVary = mergeVaryAcceptEncoding(existingVary)
-                if (mergedVary != existingVary.trimAscii()) {
-                    if (existingVary.trimAscii().size == 0) {
-                        setResponseHeaderTracked("vary", mergedVary)
-                    } else {
-                        rememberResponseHeader("vary", mergedVary)
-                        _currentRequestCarrier.setResponseHeader("vary", "Accept-Encoding")
-                    }
-                }
-            }
-            setResponseHeaderTracked("content-encoding", plan.encoding)
+            applyStreamCompressionHeaders(plan)
         }
         match (effectiveContentLength) {
             case Some(size) =>
@@ -426,30 +494,38 @@ public class Ctx {
         this
     }
 
-    /// Stream a JSON payload through a `JsonWriter` callback.
+    /// Stream a JSON payload through an Ignite-owned SeaJson-backed writer.
     ///
-    /// The callback receives a `JsonWriter` backed by Ignite's current
-    /// response transport writer seam. On HTTP/1.x this path is chunked by default; on
-    /// HTTP/2 each write becomes a corresponding data segment.
+    /// The callback receives an `IgniteJsonWriter` backed by SeaJson and Ignite's
+    /// response transport writer seam. On HTTP/1.x this path is chunked by default;
+    /// on HTTP/2 it uses the bounded `JsonWriterInputStream` response path and emits
+    /// flow-controlled DATA segments.
     ///
     /// **Known middleware limitation**: Unlike `ctx.json(...)`, this method
     /// does **not** set `ctx.responseBody`. Middleware that depends on a
     /// fully-buffered response body (`etag`, `cache`, `idempotency`) remains
     /// unpromised for this streaming path. When a stream compression plan is
-    /// currently applicable, `jsonWrite(...)` delegates to `jsonStream(...)`
-    /// so the accepted streamed-compress subset can be reused.
+    /// currently applicable, or when the request is HTTP/2, `jsonWrite(...)`
+    /// delegates to `jsonStream(...)` so the bounded response-stream seam is reused.
     ///
     /// For `HEAD` requests the callback is not invoked and no body is sent.
-    public func jsonWrite(writerFn: (JsonWriter) -> Unit): Ctx {
+    public func jsonWrite(writerFn: (IgniteJsonWriter) -> Unit): Ctx {
         setResponseHeaderTracked("content-type", "application/json; charset=utf-8")
-        // When a stream compression plan is registered (e.g. by compressMiddleware),
-        // delegate to jsonStream(...) so the existing sendStream-compress seam applies.
-        // Without a plan the existing direct-writer path is unchanged.
-        if (let Some(_) <- currentStreamCompressionPlan(this, None)) {
+        if (let Some(plan) <- currentMandatoryStreamCompressionPlan(this)) {
+            let declaredEncoding = (responseHeader("content-encoding") ?? "").trimAscii().toAsciiLower()
+            if (declaredEncoding.size > 0 && !isTrustedPrecompressedEncoding(this, declaredEncoding, plan)) {
+                rejectMandatoryStreamCompressionFallback(406)
+                return this
+            }
+        }
+        let http2Request = isHttp2Protocol(protocol)
+        // Native H2 direct writers now own handler-time flow-controlled DATA.
+        // Keep JSON on the bounded InputStream path until its separate public
+        // multi-write and streaming-transform contract is deliberately opened.
+        if (http2Request || currentStreamCompressionPlan(this, None).isSome()) {
             return jsonStream(writerFn)
         }
         let headRequest = isHeadRequest(method)
-        let http2Request = isHttp2Protocol(protocol)
         if (!headRequest && !http2Request) {
             setResponseHeaderTracked("transfer-encoding", "chunked")
         }
@@ -483,7 +559,7 @@ public class Ctx {
     /// If a caller needs a custom bridge buffer limit, instantiate
     /// `JsonWriterInputStream` directly and call `sendStream(...)`.
     public func jsonStream(
-        writerFn: (JsonWriter) -> Unit,
+        writerFn: (IgniteJsonWriter) -> Unit,
         contentLength!: ?Int64 = None
     ): Ctx {
         setLocal("__ignite_response_kind", "json-stream")
@@ -495,19 +571,29 @@ public class Ctx {
         )
     }
 
-    /// Stream a `JsonSerializable` payload through the accepted `jsonStream(...)` seam.
+    /// Stream a legacy `JsonSerializable` payload through the bounded response seam.
     ///
     /// Unlike `jsonSerialize(...)`, this method does not full-buffer through
     /// `serializeJson(...) -> String`. It keeps typed callers on the accepted
     /// stream bridge path and therefore inherits the same current middleware and
-    /// H2/TLS non-promises as `jsonStream(...)`.
+    /// H2/TLS non-promises as `jsonStream(...)`. The serializer itself remains an
+    /// explicit stdx compatibility path; new code should prefer
+    /// `JsonWriterEncodable` or `IgniteJsonWriter`.
     public func jsonSerializeStream<T>(
         obj: T,
         contentLength!: ?Int64 = None
     ): Ctx where T <: JsonSerializable {
-        jsonStream({ jw =>
-            writeJsonSerializableThroughSeaJsonBridge(jw, obj)
-        }, contentLength: contentLength)
+        setLocal("__ignite_response_kind", "json-stream")
+        let stream = JsonWriterInputStream(outputProducer: { out =>
+            let writer = StdxJsonWriter(out)
+            writeJsonSerializableThroughSeaJsonBridge(writer, obj)
+            writer.flush()
+        })
+        sendStream(
+            stream,
+            contentType: "application/json; charset=utf-8",
+            contentLength: contentLength
+        )
     }
 
     /// Stream a `JsonWriterEncodable` payload through the accepted `sendStream(...)` seam.
@@ -534,14 +620,34 @@ public class Ctx {
         )
     }
 
+    /// Stream JSON through SeaJson's native writer directly.
+    ///
+    /// The producer runs behind a bounded bridge and is consumed through
+    /// `sendStream(...)`, so a slow socket applies backpressure instead of forcing
+    /// the complete JSON value into memory. `jsonStream(...)` provides Ignite's
+    /// compatibility-named fluent adapter over the same SeaJson backend.
+    public func jsonSeaStream(
+        writerFn: (SeaJsonWriter) -> Unit,
+        contentLength!: ?Int64 = None,
+        bufferLimit!: Int64 = 8192
+    ): Ctx {
+        setLocal("__ignite_response_kind", "json-stream")
+        let stream = JsonWriterInputStream(
+            outputProducer: { out =>
+                writeSeaJsonCallbackThroughSeaJsonBridge(out, writerFn)
+            },
+            bufferLimit: bufferLimit
+        )
+        sendStream(
+            stream,
+            contentType: "application/json; charset=utf-8",
+            contentLength: contentLength
+        )
+    }
+
     public func sendStatus(code: UInt16): Ctx {
         let msg = statusMessage(code)
-        _currentRequestCarrier.setResponseStatus(code)
-        _currentRequestCarrier.setResponseString(msg)
-        _statusCode = code
-        _responded = true
-        _responseBody = msg
-        this
+        status(code).sendString(msg)
     }
 
     public func redirect(url: String, code!: UInt16 = 302): Ctx {
@@ -575,7 +681,7 @@ public class Ctx {
         if (normalizedSameSite.size > 0) {
             cookieStr += "; SameSite=${normalizedSameSite}"
         }
-        setResponseHeaderTracked("set-cookie", cookieStr)
+        addResponseHeaderTracked("set-cookie", cookieStr)
         this
     }
 
@@ -690,7 +796,22 @@ public class Ctx {
 
     public func sendFile(filePath: String): Ctx {
         if (let Some((resolvedPath, totalSize)) <- resolveExistingFile(filePath)) {
+            recordIoDriverProbeForHttpStream("http-download", true)
             let contentType = detectMimeType(resolvedPath)
+            if (let Some(plan) <- currentMandatoryStreamCompressionPlan(this)) {
+                let declaredEncoding = (responseHeader("content-encoding") ?? "").trimAscii().toAsciiLower()
+                if (declaredEncoding.size > 0 && !isTrustedPrecompressedEncoding(this, declaredEncoding, plan)) {
+                    rejectMandatoryStreamCompressionFallback(406)
+                    return this
+                }
+                if (declaredEncoding.size == 0 && totalSize > 0) {
+                    return sendStream(
+                        FileSegmentInputStream(resolvedPath, start: 0, length: -1),
+                        contentType: contentType,
+                        contentLength: Some(totalSize)
+                    )
+                }
+            }
             setResponseHeaderTracked("content-type", contentType)
             setResponseHeaderTracked("content-length", "${totalSize}")
             setResponseHeaderTracked("accept-ranges", "bytes")
@@ -703,12 +824,35 @@ public class Ctx {
                 }
             }
         } else {
-            _currentRequestCarrier.setResponseStatus(404)
-            setResponseHeaderTracked("content-type", "text/plain; charset=utf-8")
-            _currentRequestCarrier.setResponseString("File not found: ${filePath}")
-            _statusCode = 404
+            _ = status(404).sendString("File not found: ${filePath}")
         }
         _responded = true
+        this
+    }
+
+    /// Send a precompressed representation while retaining the original asset MIME type.
+    public func sendPrecompressedFile(
+        encodedPath: String,
+        originalPath: String,
+        encoding: String
+    ): Ctx {
+        let normalizedEncoding = encoding.trimAscii().toAsciiLower()
+        if (let Some(plan) <- currentMandatoryStreamCompressionPlan(this)) {
+            if (normalizedEncoding != plan.encoding) {
+                rejectMandatoryStreamCompressionFallback(406)
+                return this
+            }
+        }
+        if (let Some(_) <- resolveExistingFile(encodedPath)) {
+            registerTrustedPrecompressedEncoding(this, normalizedEncoding)
+            setResponseHeaderTracked("content-encoding", normalizedEncoding)
+        }
+        sendFile(encodedPath)
+        if (_statusCode == 200) {
+            setResponseHeaderTracked("content-type", detectMimeType(originalPath))
+            setResponseHeaderTracked("vary", "Accept-Encoding")
+            setResponseHeaderTracked("accept-ranges", "none")
+        }
         this
     }
 
@@ -723,6 +867,13 @@ public class Ctx {
     }
 
     public func sendFileRange(filePath: String): Ctx {
+        if (let Some(_) <- currentMandatoryStreamCompressionPlan(this)) {
+            if ((header("range") ?? "").trimAscii().size > 0) {
+                rejectMandatoryStreamCompressionFallback(406)
+                return this
+            }
+            return sendFile(filePath)
+        }
         if (let Some((resolvedPath, totalSize)) <- resolveExistingFile(filePath)) {
             let contentType = detectMimeType(resolvedPath)
 
@@ -730,6 +881,7 @@ public class Ctx {
             if (let Some(rangeVal) <- rangeHeader) {
                 let parsed = parseRangeHeader(rangeVal, totalSize)
                 if (let Some((start, end)) <- parsed) {
+                    recordIoDriverProbeForHttpStream("range-download", true)
                     let length = end - start + 1
                     _currentRequestCarrier.setResponseStatus(206)
                     setResponseHeaderTracked("content-type", contentType)
@@ -766,10 +918,7 @@ public class Ctx {
                 }
             }
         } else {
-            _currentRequestCarrier.setResponseStatus(404)
-            setResponseHeaderTracked("content-type", "text/plain; charset=utf-8")
-            _currentRequestCarrier.setResponseString("File not found: ${filePath}")
-            _statusCode = 404
+            _ = status(404).sendString("File not found: ${filePath}")
         }
         _responded = true
         this
@@ -777,15 +926,52 @@ public class Ctx {
 
     // ── Streaming ──
 
+    /// Register a fresh stateful transform factory for transport writers.
+    ///
+    /// Registration must finish before the first transport writer is opened.
+    /// Later registrations are rejected so every writer in this response sees
+    /// one stable middleware composition.
+    public func registerResponseTransportTransform(
+        factory: ResponseTransportTransformFactory
+    ): Ctx {
+        if (_responseTransportTransformsFrozen) {
+            throw Exception("response transport transform registration is frozen")
+        }
+        _responseTransportTransformFactories.add(factory)
+        this
+    }
+
     /// Open the low-level response transport writer without mutating framing headers.
     ///
     /// Callers own status, content headers, and framing decisions when using this
     /// seam directly. Unlike `writer()` and `jsonWrite(...)`, this method does not
     /// auto-enable HTTP/1.1 chunked transfer encoding.
     public func transportWriter(): ResponseTransportWriter {
+        _responseTransportTransformsFrozen = true
         _responded = true
         setLocal("__ignite_response_kind", "transport-stream")
-        openResponseTransportWriter(_currentRequestCarrier)
+        var writer: ResponseTransportWriter
+        if (let Some(_) <- currentMandatoryStreamCompressionPlan(this)) {
+            rejectMandatoryStreamCompressionFallback(406)
+            writer = openDiscardingResponseTransportWriter()
+        } else {
+            writer = openResponseTransportWriter(_currentRequestCarrier)
+        }
+        openComposedResponseTransportWriter(
+            writer,
+            _responseTransportTransformFactories
+        )
+    }
+
+    /// Open the low-level response writer through one stateful transformation.
+    ///
+    /// Transform write/flush/close output is delivered synchronously through
+    /// the current backend. This method keeps the same status, header and
+    /// framing responsibilities as `transportWriter()`.
+    public func transportWriterWithTransform(
+        transform: ResponseTransportTransform
+    ): ResponseTransportWriter {
+        openTransformingResponseTransportWriter(transportWriter(), transform)
     }
 
     public func transportOutputStream(): ResponseTransportOutputStream {
@@ -794,27 +980,61 @@ public class Ctx {
 
     public func writer(): ResponseWriter {
         _responded = true
+        if (let Some(_) <- currentMandatoryStreamCompressionPlan(this)) {
+            rejectMandatoryStreamCompressionFallback(406)
+            return ResponseWriter(openDiscardingResponseTransportWriter())
+        }
         ResponseWriter(_currentRequestCarrier)
     }
 
     public func sse(): SseWriter {
         _responded = true
         setLocal("__ignite_response_kind", "sse")
+        if (let Some(_) <- currentMandatoryStreamCompressionPlan(this)) {
+            rejectMandatoryStreamCompressionFallback(406)
+            return SseWriter(_currentRequestCarrier, enabled: false)
+        }
         SseWriter(_currentRequestCarrier)
     }
 
     // ── WebSocket ──
 
     public func upgradeWebSocket(): WsConn {
+        upgradeWebSocketWithOptions(WebSocketOptions())
+    }
+
+    public func upgradeWebSocketWithSubProtocols(subProtocols: Array<String>): WsConn {
+        upgradeWebSocketWithSubProtocolsAndOptions(
+            subProtocols,
+            WebSocketOptions()
+        )
+    }
+
+    public func upgradeWebSocketWithOptions(options: WebSocketOptions): WsConn {
         _responded = true
-        let ws = _currentRequestCarrier.upgradeWebSocketRaw()
-        WsConn(ws)
+        currentRequestCarrierUpgradeWebSocket(
+            _currentRequestCarrier,
+            [],
+            options
+        )
+    }
+
+    public func upgradeWebSocketWithSubProtocolsAndOptions(
+        subProtocols: Array<String>,
+        options: WebSocketOptions
+    ): WsConn {
+        _responded = true
+        currentRequestCarrierUpgradeWebSocket(
+            _currentRequestCarrier,
+            subProtocols,
+            options
+        )
     }
 
     // ── Internal HttpContext access ──
 
     public func httpContext(): HttpContext {
-        _currentRequestCarrier.rawHttpContext()
+        currentRequestCarrierRawHttpContextCompatibility(_currentRequestCarrier)
     }
 
     public func currentRequestCarrier(): CurrentRequestCarrier {
@@ -834,16 +1054,43 @@ public class Ctx {
     // ── Locals (per-request storage) ──
 
     public func getLocal(key: String): ?String {
-        _locals.get(key)
+        match (_locals) {
+            case Some(values) => values.get(key)
+            case None => None
+        }
+    }
+
+    func localTextStore(): HashMap<String, String> {
+        match (_locals) {
+            case Some(values) => values
+            case None =>
+                let values = HashMap<String, String>()
+                _locals = Some(values)
+                values
+        }
+    }
+
+    func localValueStore(): HashMap<String, Any> {
+        match (_localValues) {
+            case Some(values) => values
+            case None =>
+                let values = HashMap<String, Any>()
+                _localValues = Some(values)
+                values
+        }
     }
 
     public func setLocal(key: String, value: String): Unit {
-        _locals.add(key, value)
-        _localValues.add(key, value)
+        localTextStore().add(key, value)
+        localValueStore().add(key, value)
     }
 
     public func getLocalValue<T>(key: String): ?T where T <: Any {
-        match (_localValues.get(key)) {
+        let stored: ?Any = match (_localValues) {
+            case Some(values) => values.get(key)
+            case None => None
+        }
+        match (stored) {
             case Some(value) =>
                 match (value) {
                     case typed: T => Some(typed)
@@ -854,11 +1101,84 @@ public class Ctx {
     }
 
     public func setLocalValue<T>(key: String, value: T): Unit where T <: Any {
-        _localValues.add(key, value)
+        localValueStore().add(key, value)
         match (value) {
-            case text: String => _locals.add(key, text)
-            case _ => let _ = _locals.remove(key)
+            case text: String => localTextStore().add(key, text)
+            case _ =>
+                if (let Some(values) <- _locals) {
+                    let _ = values.remove(key)
+                }
         }
+    }
+
+    func registerTrustedPrecompressedEncodingForCurrentResponse(encoding: String): Unit {
+        _trustedPrecompressedEncoding = Some(encoding.trimAscii().toAsciiLower())
+    }
+
+    func consumeTrustedPrecompressedEncodingForCurrentResponse(
+        encoding: String,
+        expectedEncoding: String
+    ): Bool {
+        let normalized = encoding.trimAscii().toAsciiLower()
+        let expected = expectedEncoding.trimAscii().toAsciiLower()
+        let trusted = _trustedPrecompressedEncoding
+        _trustedPrecompressedEncoding = None
+        normalized.size > 0 && normalized == expected && trusted == Some(normalized)
+    }
+
+    func recordIoDriverProbeForHttpStream(
+        transferShape: String,
+        positionedRead: Bool
+    ): Unit {
+        let report = _app.ioDriverProbeReportForHttpStream(
+            transferShape,
+            positionedRead
+        )
+        setLocal(IGNITE_IO_DRIVER_SELECTED_LOCAL_KEY, report.decision.selectedDriver)
+        setLocal(IGNITE_IO_DRIVER_PUBLIC_PATH_LOCAL_KEY, report.decision.publicPath)
+        setLocal(IGNITE_IO_DRIVER_TRANSFER_SHAPE_LOCAL_KEY, transferShape)
+        if (!_app.config.enableIoDriverRequestDiagnostics) {
+            return
+        }
+        setLocal(IGNITE_IO_DRIVER_RISK_LEVEL_LOCAL_KEY, report.decision.riskLevel)
+        setLocal(IGNITE_IO_DRIVER_BENCHMARK_REQUIRED_LOCAL_KEY, report.benchmarkRequired.toString())
+        setLocal(IGNITE_IO_DRIVER_ZERO_COPY_CLAIM_LOCAL_KEY, report.canClaimZeroCopy.toString())
+        setLocal(
+            IGNITE_IO_DRIVER_RUNTIME_LIMITATIONS_LOCAL_KEY,
+            joinIoDriverLocalValues(report.runtimeLimitations)
+        )
+        appendIoDriverProbeEvent(transferShape, report)
+    }
+
+    func appendIoDriverProbeEvent(transferShape: String, report: api2.IoDriverProbeReport): Unit {
+        let event = buildIoDriverProbeEvent(transferShape, report)
+        appendIoDriverEventLogText(event)
+        appendIoDriverEventListValue(event)
+    }
+
+    func appendIoDriverEventLogText(event: String): Unit {
+        let existing = getLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY) ?? ""
+        if (existing.trimAscii().size == 0) {
+            setLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY, event)
+            return
+        }
+        setLocal(IGNITE_IO_DRIVER_EVENT_LOG_LOCAL_KEY, "${existing}||${event}")
+    }
+
+    func appendIoDriverEventListValue(event: String): Unit {
+        match (getLocalValue<ArrayList<String>>(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY)) {
+            case Some(events) =>
+                events.add(event)
+                setLocalValue(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY, events)
+            case None =>
+                let events = ArrayList<String>()
+                events.add(event)
+                setLocalValue(IGNITE_IO_DRIVER_EVENT_LIST_LOCAL_KEY, events)
+        }
+    }
+
+    func buildIoDriverProbeEvent(transferShape: String, report: api2.IoDriverProbeReport): String {
+        "shape=${transferShape},driver=${report.decision.selectedDriver},path=${report.decision.publicPath},zeroCopy=${report.canClaimZeroCopy},benchmark=${report.benchmarkRequired}"
     }
 
     // ── App reference ──
@@ -871,6 +1191,14 @@ public class Ctx {
         get() { _responseBody }
     }
 
+    /// Whether the active transport has already committed response bytes.
+    ///
+    /// Post-handler middleware must not rewrite headers or persist a buffered
+    /// shadow body after this becomes true.
+    public prop responseCommitted: Bool {
+        get() { currentRequestCarrierResponseCommitted(_currentRequestCarrier) }
+    }
+
     public prop responseStatus: UInt16 {
         get() { _statusCode }
     }
@@ -879,17 +1207,90 @@ public class Ctx {
         _route
     }
 
-    func responseHeader(key: String): ?String {
-        _responseHeaders.get(key.trimAscii().toAsciiLower())
+    public func responseHeader(key: String): ?String {
+        let normalized = key.trimAscii().toAsciiLower()
+        if (let Some(index) <- _responseHeaders) {
+            return index.get(normalized)
+        }
+        var i = _responseHeaderEntries.size - 1
+        while (i >= 0) {
+            let entry = _responseHeaderEntries[i]
+            if (entry[0] == normalized) { return Some(entry[1]) }
+            i -= 1
+        }
+        None
+    }
+
+    /// Snapshot of application response headers, preserving repeated values.
+    public func responseHeaderEntries(): Array<(String, String)> {
+        _responseHeaderEntries.toArray()
     }
 
     func rememberResponseHeader(key: String, value: String): Unit {
-        _responseHeaders.add(key.trimAscii().toAsciiLower(), value)
+        if (let Some(index) <- _responseHeaders) {
+            index.add(key, value)
+        } else if (_responseHeaderEntries.size > 8) {
+            // Small responses already have an ordered header list. Build the
+            // lookup index only when scanning that list would exceed eight entries.
+            let index = HashMap<String, String>()
+            for ((name, stored) in _responseHeaderEntries) {
+                index.add(name, stored)
+            }
+            _responseHeaders = Some(index)
+        }
     }
 
     func setResponseHeaderTracked(key: String, value: String): Unit {
-        rememberResponseHeader(key, value)
+        let normalized = key.trimAscii().toAsciiLower()
+        var index: Int64 = _responseHeaderEntries.size - 1
+        while (index >= 0) {
+            if (_responseHeaderEntries[index][0] == normalized) {
+                _responseHeaderEntries.remove(at: index)
+            }
+            index -= 1
+        }
+        _responseHeaderEntries.add((normalized, value))
+        rememberResponseHeader(normalized, value)
         _currentRequestCarrier.setResponseHeader(key, value)
+    }
+
+    func addResponseHeaderTracked(key: String, value: String): Unit {
+        let normalized = key.trimAscii().toAsciiLower()
+        _responseHeaderEntries.add((normalized, value))
+        rememberResponseHeader(normalized, value)
+        _currentRequestCarrier.addResponseHeader(key, value)
+    }
+
+    func applyStreamCompressionHeaders(plan: StreamCompressionPlan): Unit {
+        if (plan.setVaryHeader) {
+            let existingVary = responseHeader("vary") ?? ""
+            let mergedVary = mergeVaryAcceptEncoding(existingVary)
+            if (mergedVary != existingVary.trimAscii()) {
+                setResponseHeaderTracked("vary", mergedVary)
+            }
+        }
+        setResponseHeaderTracked("content-encoding", plan.encoding)
+    }
+
+    func sendTextResponse(body: String): Unit {
+        if (let Some(_) <- currentMandatoryStreamCompressionPlan(this)) {
+            _responseBody = None
+            _ = send(body.toArray())
+            return
+        }
+        _currentRequestCarrier.setResponseString(body)
+        _responded = true
+        _responseBody = body
+    }
+
+    func rejectMandatoryStreamCompressionFallback(statusCode: UInt16): Unit {
+        _currentRequestCarrier.setResponseStatus(statusCode)
+        _statusCode = statusCode
+        setResponseHeaderTracked("content-encoding", "")
+        setResponseHeaderTracked("content-length", "0")
+        _currentRequestCarrier.setResponseBytes(Array<UInt8>(0, repeat: 0))
+        _responseBody = None
+        _responded = true
     }
 
     // ── Internal setup ──
@@ -944,35 +1345,34 @@ public class Ctx {
     }
 
     func tryEncryptCookieValue(name: String, value: String): String {
-        let enabled = _locals.get("__ignite_cookie_enc_enabled") ?? "0"
+        let enabled = getLocal("__ignite_cookie_enc_enabled") ?? "0"
         if (enabled != "1") {
             return value
         }
-        let exceptCsv = _locals.get("__ignite_cookie_enc_except") ?? ""
+        let exceptCsv = getLocal("__ignite_cookie_enc_except") ?? ""
         if (cookieNameInCsv(name, exceptCsv)) {
             return value
         }
-        let keyHex = _locals.get("__ignite_cookie_enc_key_hex") ?? ""
-        let keyId = _locals.get("__ignite_cookie_enc_kid") ?? "k1"
-        let alg = _locals.get("__ignite_cookie_enc_alg") ?? "AES-256-GCM"
-        let providerText = _locals.get("__ignite_cookie_enc_provider") ?? "jinguiSSL"
+        let keyHex = getLocal("__ignite_cookie_enc_key_hex") ?? ""
+        let keyId = getLocal("__ignite_cookie_enc_kid") ?? "k1"
+        let alg = getLocal("__ignite_cookie_enc_alg") ?? "AES-256-GCM"
+        let providerText = getLocal("__ignite_cookie_enc_provider") ?? "jinguiSSL"
         if (keyHex.size == 0) {
-            return value
-        }
-        try {
-            let key = security.hexToBytes(keyHex)
-            let keyRing = HashMap<String, Array<UInt8>>()
-            keyRing.add(keyId, key)
-            let config = security.SecurityConfig(
-                providerKind: parseSecurityProviderKind(providerText),
-                activeKid: keyId,
-                keyRing: keyRing,
-                aeadAlgorithm: alg
+            throw security.SecurityException(
+                security.SecurityErrorCode.KeyNotFound,
+                "encrypted Cookie write is enabled but key material is missing"
             )
-            security.sealCookieValueV1(config, value, cookieName: name)
-        } catch (_: Exception) {
-            value
         }
+        let key = security.hexToBytes(keyHex)
+        let keyRing = HashMap<String, Array<UInt8>>()
+        keyRing.add(keyId, key)
+        let config = security.SecurityConfig(
+            providerKind: parseSecurityProviderKind(providerText),
+            activeKid: keyId,
+            keyRing: keyRing,
+            aeadAlgorithm: alg
+        )
+        security.sealCookieValueV1(config, value, cookieName: name)
     }
 
     func parseSecurityProviderKind(raw: String): security.SecurityProviderKind {
@@ -999,7 +1399,7 @@ public class Ctx {
     func parseJsonBody(): ?JsonValue {
         let raw = bodyString()
         try {
-            Some(JsonValue.fromStr(raw))
+            Some(parseJsonValue(raw))
         } catch (_: Exception) {
             jsonBadRequest("invalid_json", "request body is not valid json")
             None
@@ -1205,6 +1605,22 @@ func closeStreamIfResource(stream: InputStream): Unit {
         case closable: Resource => closable.close()
         case _ => ()
     }
+}
+
+func joinIoDriverLocalValues(values: Array<String>): String {
+    if (values.size == 0) {
+        return ""
+    }
+    var out = ""
+    var first = true
+    for (value in values) {
+        if (!first) {
+            out += ","
+        }
+        first = false
+        out += value
+    }
+    out
 }
 
 /// Public file-backed segment stream for known-length and range-style response migration.

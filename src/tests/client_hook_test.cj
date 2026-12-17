@@ -4,7 +4,6 @@ import ignite.*
 import std.collection.{ArrayList, HashMap}
 import ignite.client.*
 import ignite.api2
-import std.time.DateTime
 
 @Test
 public class ClientHookTestSuite {
@@ -12,7 +11,7 @@ public class ClientHookTestSuite {
         let ring = HashMap<String, Array<UInt8>>()
         ring.add("k1", "0123456789abcdef0123456789abcdef".toArray())
         api2.ClientCryptoConfig(
-            providerKind: api2.ClientCryptoProviderKind.StdxFallback,
+            providerKind: api2.ClientCryptoProviderKind.jinguiSSL,
             activeKid: "k1",
             keyRing: ring,
             aeadAlgorithm: "AES-256-GCM"
@@ -239,6 +238,73 @@ public class ClientHookTestSuite {
     }
 
     @TestCase
+    public func testOwnedRequestStateMaterializesBeforeStdxCompatibilityHook(): Unit {
+        let app = App(config: Config())
+        app.get("/owned-request-ready", { ctx =>
+            ctx.sendString("ready")
+        })
+        app.patch("/owned-request", { ctx =>
+            let mode = ctx.query("mode") ?? "missing"
+            let owned = ctx.header("x-owned-request") ?? "missing"
+            let repeated = ctx.header("x-owned-repeat") ?? "missing"
+            let hooked = ctx.header("x-hook-request") ?? "missing"
+            ctx.status(202).sendString(
+                mode + ":" + owned + ":" + repeated + ":" + hooked + ":" + ctx.bodyString()
+            )
+        })
+
+        let port = choosePort(721)
+        let base = "http://127.0.0.1:${port}"
+        let serverFuture = spawn {
+            app.listen("127.0.0.1", port)
+        }
+        let probeClient = RestClient(
+            readTimeout: Duration.second * 1,
+            writeTimeout: Duration.second * 1,
+            poolSize: 1
+        )
+        let client = RestClient(
+            readTimeout: Duration.second * 1,
+            writeTimeout: Duration.second * 1,
+            poolSize: 1
+        ).baseUrl(base)
+
+        try {
+            waitForSuccessfulGet(probeClient, base + "/owned-request-ready")
+            let response = client.request()
+                .method("PATCH")
+                .url("/owned-request")
+                .query("mode", "wire")
+                .header("x-owned-request", "owned")
+                .header("x-owned-repeat", "one")
+                .header("x-owned-repeat", "two")
+                .body("owned-body")
+                .onRequest({ builder =>
+                    builder.header("x-hook-request", "hooked")
+                    builder.body("hook-body")
+                })
+                .send()
+
+            @Assert(response.status, UInt16(202))
+            @Assert(response.body(), "wire:owned:one,two:hooked:hook-body")
+            match (response.transportTouchpoint()) {
+                case Some(touchpoint) =>
+                    @Assert(touchpoint.selectedBackend, "stdx-http-client")
+                case None => @Fail("expected stdx transport touchpoint")
+            }
+        } finally {
+            probeClient.close()
+            client.close()
+            app.shutdown()
+            try {
+                let _ = serverFuture.get(Duration.second * 1)
+            } catch (_: Exception) {
+                serverFuture.cancel()
+            }
+        }
+    }
+
+    @TestCase
     public func testBaseUrlAndDefaultHeaderChain(): Unit {
         let app = App(config: Config())
         let receivedHeaders = ArrayList<String>()
@@ -439,7 +505,5 @@ func waitForSuccessfulGet(client: RestClient, url: String): Unit {
 }
 
 func choosePort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 45000 + ((nowMs + offset) % 7000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }

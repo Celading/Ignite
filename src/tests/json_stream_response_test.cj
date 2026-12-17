@@ -4,7 +4,6 @@ import ignite.*
 import ignite.middleware.*
 import std.collection.HashMap
 import std.net.{TcpSocket, IPSocketAddress}
-import std.time.DateTime
 
 /// Focused wire-proof suite for `ctx.jsonWrite(...)`.
 ///
@@ -304,9 +303,7 @@ func indexOfJsonStreamRune(text: String, target: Rune): Int64 {
 }
 
 func chooseJsonStreamTestPort(offset: Int64): UInt16 {
-    let nowMs = DateTime.now().toUnixTimeStamp().toMilliseconds()
-    let raw = 45000 + ((nowMs + offset) % 8000)
-    UInt16(raw)
+    reserveServerEngineAbstractionLoopbackPort()
 }
 
 func shutdownJsonStreamTestApp(app: App, future: Future<Unit>): Unit {

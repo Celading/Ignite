@@ -2,12 +2,12 @@
 # Probe: proxy_transport_acceptance
 #
 # Usage:
-#   cd /path/to/IgniteNEXT
+#   cd /path/to/ignite-checkout
 #   ./manual/samples/proxy_transport_acceptance/probe.sh
 #
-# This probe covers the proxy HTTPS unknown-length upload transport:
-#   1. unknown-length https upload -> temp-file buffered fallback (no TLS config)
-#   2. maxBufferedBodyBytes exceeded -> local 413
+# This probe covers the proxy unknown-length upload transport:
+#   1. unknown-length https target -> one-pass chunked-stream decision by default
+#   2. explicit temp-file fallback and maxBufferedBodyBytes local 413
 #   3. TlsClientConfig seam bypasses old "TLS must be configured" boundary
 #   4. Without TlsClientConfig: old missing-TLS boundary is still reachable
 #
@@ -35,5 +35,6 @@ cjpm test src/tests --filter ProxyTransportAcceptanceTestSuite --parallel 1 --no
 echo ""
 echo "=== Done ==="
 echo ""
-echo "If both suites pass, the current https unknown-length transport answer is re-proven"
-echo "and the TlsClientConfig seam is confirmed wired on the HQ mainline."
+echo "If both suites pass, the default one-pass decision, explicit fallback,"
+echo "and the TlsClientConfig seam are confirmed in the current checkout."
+echo "This does not claim real stdx TLS wire acceptance on the current host."

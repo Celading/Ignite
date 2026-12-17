@@ -14,47 +14,81 @@ public interface SessionStoreBackend {
     func cleanupExpired(ttlMs: Int64, nowMs: Int64): Unit
 }
 
-public class SessionStore <: SessionStoreBackend {
+/// Required by sessionMiddleware: validation and renewal are one operation.
+public interface AtomicSessionStore <: SessionStoreBackend {
+    func refreshIfFresh(sessionId: String, nowMs: Int64, ttlMs: Int64): Bool
+    func invalidate(sessionId: String): Unit
+}
+
+public class SessionStore <: AtomicSessionStore {
     let data = ConcurrentHashMap<String, String>()
     let touchedAt = ConcurrentHashMap<String, Int64>()
+    let sessionMutex = Mutex()
 
     public init() {}
 
     public override func get(sessionId: String, key: String): ?String {
-        data.get("${sessionId}:${key}")
+        synchronized(sessionMutex) { data.get(sessionDataKey(sessionId, key)) }
     }
 
     public override func set(sessionId: String, key: String, value: String): Unit {
-        data.add("${sessionId}:${key}", value)
-        touch(sessionId, sessionNowMsForStore())
+        synchronized(sessionMutex) {
+            data.add(sessionDataKey(sessionId, key), value)
+            if (touchedAt.get(sessionId).isNone()) {
+                touchedAt.add(sessionId, sessionNowMsForStore())
+            }
+        }
     }
 
     public override func delete(sessionId: String, key: String): Unit {
-        data.remove("${sessionId}:${key}")
+        synchronized(sessionMutex) { data.remove(sessionDataKey(sessionId, key)) }
     }
 
     public override func touch(sessionId: String, nowMs: Int64): Unit {
-        touchedAt.add(sessionId, nowMs)
+        synchronized(sessionMutex) { touchedAt.add(sessionId, nowMs) }
+    }
+
+    public override func refreshIfFresh(sessionId: String, nowMs: Int64, ttlMs: Int64): Bool {
+        synchronized(sessionMutex) {
+            if (let Some(touchedMs) <- touchedAt.get(sessionId)) {
+                if (ttlMs > 0 && nowMs - touchedMs < ttlMs) {
+                    touchedAt.add(sessionId, nowMs)
+                    return true
+                }
+                touchedAt.remove(sessionId)
+                removeSessionData(sessionId)
+            }
+            false
+        }
+    }
+
+    public override func invalidate(sessionId: String): Unit {
+        synchronized(sessionMutex) {
+            touchedAt.remove(sessionId)
+            removeSessionData(sessionId)
+        }
     }
 
     public override func cleanupExpired(ttlMs: Int64, nowMs: Int64): Unit {
         if (ttlMs <= 0) {
             return
         }
-        let staleSessions = ArrayList<String>()
-        for ((sessionId, touchedMs) in touchedAt) {
-            if ((nowMs - touchedMs) >= ttlMs) {
-                staleSessions.add(sessionId)
+        synchronized(sessionMutex) {
+            let staleSessions = ArrayList<String>()
+            for ((sessionId, touchedMs) in touchedAt) {
+                if ((nowMs - touchedMs) >= ttlMs) {
+                    staleSessions.add(sessionId)
+                }
             }
-        }
-        for (sessionId in staleSessions) {
-            touchedAt.remove(sessionId)
-            removeSessionData(sessionId)
+            for (sessionId in staleSessions) {
+                touchedAt.remove(sessionId)
+                removeSessionData(sessionId)
+            }
         }
     }
 
     func removeSessionData(sessionId: String): Unit {
-        let prefix = "${sessionId}:"
+        let prefix = middlewareKeyPart(sessionId)
         let staleKeys = ArrayList<String>()
         for ((entryKey, _value) in data) {
             if (entryKey.startsWith(prefix)) {
@@ -64,6 +98,10 @@ public class SessionStore <: SessionStoreBackend {
         for (entryKey in staleKeys) {
             data.remove(entryKey)
         }
+    }
+
+    func sessionDataKey(sessionId: String, key: String): String {
+        middlewareKeyPart(sessionId) + middlewareKeyPart(key)
     }
 }
 
@@ -75,37 +113,38 @@ public interface CsrfTokenStore {
 
 public class MemoryCsrfTokenStore <: CsrfTokenStore {
     let tokens = ConcurrentHashMap<String, Int64>()
+    let tokenMutex = Mutex()
 
     public init() {}
 
     public override func issue(token: String, issuedAtMs: Int64): Unit {
-        tokens.add(token, issuedAtMs)
+        synchronized(tokenMutex) { tokens.add(token, issuedAtMs) }
     }
 
     public override func consume(token: String, nowMs: Int64, ttlMs: Int64): Bool {
-        if (let Some(issuedAtMs) <- tokens.get(token)) {
-            if (csrfTokenExpiredForStore(issuedAtMs, nowMs, ttlMs)) {
+        synchronized(tokenMutex) {
+            if (let Some(issuedAtMs) <- tokens.get(token)) {
                 tokens.remove(token)
-                return false
+                return !csrfTokenExpiredForStore(issuedAtMs, nowMs, ttlMs)
             }
-            tokens.remove(token)
-            return true
+            false
         }
-        false
     }
 
     public override func cleanupExpired(nowMs: Int64, ttlMs: Int64): Unit {
         if (ttlMs <= 0) {
             return
         }
-        let staleTokens = ArrayList<String>()
-        for ((token, issuedAtMs) in tokens) {
-            if (csrfTokenExpiredForStore(issuedAtMs, nowMs, ttlMs)) {
-                staleTokens.add(token)
+        synchronized(tokenMutex) {
+            let staleTokens = ArrayList<String>()
+            for ((token, issuedAtMs) in tokens) {
+                if (csrfTokenExpiredForStore(issuedAtMs, nowMs, ttlMs)) {
+                    staleTokens.add(token)
+                }
             }
-        }
-        for (token in staleTokens) {
-            tokens.remove(token)
+            for (token in staleTokens) {
+                tokens.remove(token)
+            }
         }
     }
 }
@@ -196,10 +235,12 @@ public class MemoryRateLimitStore <: RateLimitStore {
 public class ResponseCacheValue {
     public let body: String
     public let contentType: String
+    public let response: ?MiddlewareResponseSnapshot
 
-    public init(body: String, contentType: String) {
+    public init(body: String, contentType: String, response!: ?MiddlewareResponseSnapshot = None) {
         this.body = body
         this.contentType = contentType
+        this.response = response
     }
 }
 
@@ -209,19 +250,26 @@ public interface ResponseCacheStore {
     func cleanupExpired(now: MonoTime, expiration: Duration): Unit
 }
 
+public interface ResponseCacheSnapshotStore <: ResponseCacheStore {
+    func putResponse(key: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit
+}
+
 class MemoryResponseCacheEntry {
     let body: String
     let contentType: String
     let createdAt: MonoTime
+    let response: ?MiddlewareResponseSnapshot
 
-    init(body: String, contentType: String, createdAt: MonoTime) {
+    init(body: String, contentType: String, createdAt: MonoTime,
+         response!: ?MiddlewareResponseSnapshot = None) {
         this.body = body
         this.contentType = contentType
         this.createdAt = createdAt
+        this.response = response
     }
 }
 
-public class MemoryResponseCacheStore <: ResponseCacheStore {
+public class MemoryResponseCacheStore <: ResponseCacheSnapshotStore {
     let entries = ConcurrentHashMap<String, MemoryResponseCacheEntry>()
     let mtx = Mutex()
 
@@ -236,7 +284,7 @@ public class MemoryResponseCacheStore <: ResponseCacheStore {
         synchronized(mtx) {
             if (let Some(entry) <- entries.get(key)) {
                 if ((now - entry.createdAt) < expiration) {
-                    output = Some(ResponseCacheValue(entry.body, entry.contentType))
+                    output = Some(ResponseCacheValue(entry.body, entry.contentType, response: entry.response))
                 } else {
                     entries.remove(key)
                 }
@@ -253,6 +301,14 @@ public class MemoryResponseCacheStore <: ResponseCacheStore {
     ): Unit {
         synchronized(mtx) {
             entries.add(key, MemoryResponseCacheEntry(body, contentType, now))
+        }
+    }
+
+    public override func putResponse(key: String, response: MiddlewareResponseSnapshot, now: MonoTime): Unit {
+        synchronized(mtx) {
+            entries.add(key, MemoryResponseCacheEntry(response.body,
+                response.header("content-type") ?? "text/plain; charset=utf-8", now,
+                response: Some(response)))
         }
     }
 
@@ -273,9 +329,11 @@ public class MemoryResponseCacheStore <: ResponseCacheStore {
 
 public class IdempotencyValue {
     public let body: String
+    public let response: ?MiddlewareResponseSnapshot
 
-    public init(body: String) {
+    public init(body: String, response!: ?MiddlewareResponseSnapshot = None) {
         this.body = body
+        this.response = response
     }
 }
 
@@ -283,61 +341,6 @@ public interface IdempotencyStore {
     func getFresh(key: String, now: MonoTime, lifetime: Duration): ?IdempotencyValue
     func put(key: String, body: String, now: MonoTime): Unit
     func cleanupExpired(now: MonoTime, lifetime: Duration): Unit
-}
-
-class MemoryIdempotencyEntry {
-    let body: String
-    let createdAt: MonoTime
-
-    init(body: String, createdAt: MonoTime) {
-        this.body = body
-        this.createdAt = createdAt
-    }
-}
-
-public class MemoryIdempotencyStore <: IdempotencyStore {
-    let entries = ConcurrentHashMap<String, MemoryIdempotencyEntry>()
-    let mtx = Mutex()
-
-    public init() {}
-
-    public override func getFresh(
-        key: String,
-        now: MonoTime,
-        lifetime: Duration
-    ): ?IdempotencyValue {
-        var output: ?IdempotencyValue = None
-        synchronized(mtx) {
-            if (let Some(entry) <- entries.get(key)) {
-                if ((now - entry.createdAt) < lifetime) {
-                    output = Some(IdempotencyValue(entry.body))
-                } else {
-                    entries.remove(key)
-                }
-            }
-        }
-        output
-    }
-
-    public override func put(key: String, body: String, now: MonoTime): Unit {
-        synchronized(mtx) {
-            entries.add(key, MemoryIdempotencyEntry(body, now))
-        }
-    }
-
-    public override func cleanupExpired(now: MonoTime, lifetime: Duration): Unit {
-        synchronized(mtx) {
-            let staleKeys = ArrayList<String>()
-            for ((entryKey, entry) in entries) {
-                if ((now - entry.createdAt) >= lifetime) {
-                    staleKeys.add(entryKey)
-                }
-            }
-            for (entryKey in staleKeys) {
-                entries.remove(entryKey)
-            }
-        }
-    }
 }
 
 func resolveCsrfTokenStore(store: ?CsrfTokenStore): CsrfTokenStore {

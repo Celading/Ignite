@@ -4,7 +4,7 @@ import std.collection.ArrayList
 import std.env.*
 import std.fs.{Directory, exists, File, FileInfo, OpenMode, Path, removeIfExists}
 import std.io.InputStream
-import std.sync.Mutex
+import std.sync.{Condition, Mutex}
 import stdx.net.http.{
     HttpRequestBuilder,
     HttpHeaders, ClientBuilder, Client
@@ -31,10 +31,154 @@ public class AppTestResponse {
     }
 }
 
+public class AppServerEngineSelectionPolicyDecision {
+    public let selectedEngineId: String
+    public let selectionLabel: String
+    public let selectedReason: String
+    public let tlsConfigured: Bool
+    public let nativeSocketShellSelected: Bool
+    public let stdxRollbackSelected: Bool
+    public let cleartextDefaultSelected: Bool
+    public let tlsDefaultSelected: Bool
+    public let configOptInSelected: Bool
+
+    public init(
+        selectedEngineId: String,
+        selectionLabel: String,
+        selectedReason: String,
+        tlsConfigured: Bool,
+        nativeSocketShellSelected: Bool,
+        stdxRollbackSelected: Bool,
+        cleartextDefaultSelected: Bool,
+        tlsDefaultSelected: Bool,
+        configOptInSelected: Bool
+    ) {
+        this.selectedEngineId = selectedEngineId
+        this.selectionLabel = selectionLabel
+        this.selectedReason = selectedReason
+        this.tlsConfigured = tlsConfigured
+        this.nativeSocketShellSelected = nativeSocketShellSelected
+        this.stdxRollbackSelected = stdxRollbackSelected
+        this.cleartextDefaultSelected = cleartextDefaultSelected
+        this.tlsDefaultSelected = tlsDefaultSelected
+        this.configOptInSelected = configOptInSelected
+    }
+}
+
+public func buildAppServerEngineSelectionPolicyDecision(
+    config: Config
+): AppServerEngineSelectionPolicyDecision {
+    let tlsConfigured = config.tlsCertFile.size > 0 || config.tlsKeyFile.size > 0
+    let hint = normalizeAppServerBackendHint(resolveAppServerBackendHint(config))
+    if (isAppStdxServerBackendHint(hint)) {
+        return AppServerEngineSelectionPolicyDecision(
+            "stdx-http-server",
+            "stdx-rollback",
+            "explicit-stdx-backend-hint",
+            tlsConfigured,
+            false,
+            true,
+            false,
+            false,
+            false
+        )
+    }
+    if (tlsConfigured) {
+        if (
+            config.allowExperimentalServerBackend &&
+            isAppNativeH1ServerBackendHint(hint)
+        ) {
+            return AppServerEngineSelectionPolicyDecision(
+                "ignite-native-h1",
+                "config-opt-in-tls",
+                "explicit-native-h1-tls-backend-hint",
+                true,
+                true,
+                false,
+                false,
+                false,
+                true
+            )
+        }
+        return AppServerEngineSelectionPolicyDecision(
+            "stdx-http-server",
+            "tls-stdx-fallback",
+            "tls-provider-gap-default-stdx",
+            true,
+            false,
+            true,
+            false,
+            false,
+            false
+        )
+    }
+    if (isAppNativeH1ServerBackendHint(hint)) {
+        return AppServerEngineSelectionPolicyDecision(
+            "ignite-native-h1",
+            "config-opt-in",
+            "explicit-native-h1-backend-hint",
+            false,
+            true,
+            false,
+            false,
+            false,
+            true
+        )
+    }
+    AppServerEngineSelectionPolicyDecision(
+        "ignite-native-h1",
+        "default-cleartext",
+        "cleartext-default-native",
+        false,
+        true,
+        false,
+        true,
+        false,
+        false
+    )
+}
+
+func normalizeAppServerBackendHint(raw: String): String {
+    raw.trimAscii().toAsciiLower()
+}
+
+func resolveAppServerBackendHint(config: Config): String {
+    match (config.serverBackendPolicy) {
+        case ServerBackendPolicy.NativeH1 => "native-h1"
+        case ServerBackendPolicy.Stdx => "stdx-default"
+        case ServerBackendPolicy.Auto => config.serverPreferredBackendHint
+    }
+}
+
+func appServerBackendPolicyName(config: Config): String {
+    match (config.serverBackendPolicy) {
+        case ServerBackendPolicy.NativeH1 => "native-h1"
+        case ServerBackendPolicy.Stdx => "stdx"
+        case ServerBackendPolicy.Auto =>
+            let hint = normalizeAppServerBackendHint(config.serverPreferredBackendHint)
+            if (isAppNativeH1ServerBackendHint(hint)) {
+                return "native-h1"
+            }
+            if (isAppStdxServerBackendHint(hint)) {
+                return "stdx"
+            }
+            "auto"
+    }
+}
+
+func isAppNativeH1ServerBackendHint(hint: String): Bool {
+    hint == "native-h1" || hint == "ignite-native-h1"
+}
+
+func isAppStdxServerBackendHint(hint: String): Bool {
+    hint == "stdx" || hint == "stdx-default" || hint == "stdx-http-server"
+}
+
 public class App {
     public let config: Config
     public let router: Router
-    var _engine: ServerEngine = StdxServerEngine()
+    var _engine: ServerEngine = SocketServerEngineShell(selectionLabel: "default-cleartext")
+    let _ioDriverHttpProbeCatalog = IoDriverHttpProbeCatalog()
     var _swaggerInfo: SwaggerInfo = SwaggerInfo()
     var _errorHandler: ?ErrorHandler = None
     var _shutdownHooks: ArrayList<() -> Unit> = ArrayList<() -> Unit>()
@@ -52,10 +196,18 @@ public class App {
     var _notFoundHandler: ?Handler = None
     var _methodNotAllowedHandler: ?Handler = None
     var _networkMonitorStopSignal: ?NetworkMonitorStopSignal = None
+    let _shutdownMutex = Mutex()
+    var _shutdownCondition: Condition
+    var _shutdownState: Int64 = 0
+    var _shutdownFailure: ?Exception = None
 
     public init(config!: Config = Config()) {
         this.config = config
         this.router = Router(config)
+        synchronized(_shutdownMutex) {
+            _shutdownCondition = _shutdownMutex.condition()
+        }
+        applyConfiguredServerEnginePolicy()
     }
 
     public static func create(config!: Config = Config()): App {
@@ -153,6 +305,18 @@ public class App {
 
     // ── Static file serving ──
 
+    func sendNegotiatedStaticAsset(ctx: Ctx, filePath: String): Ctx {
+        match (selectPrecompressedStaticAssetPath(
+            ctx.header("accept-encoding") ?? "",
+            ctx.header("range") ?? "",
+            filePath
+        )) {
+            case Some((encodedPath, encoding)) =>
+                ctx.sendPrecompressedFile(encodedPath, filePath, encoding)
+            case None => ctx.sendFile(filePath)
+        }
+    }
+
     public func `static`(prefix: String, root: String): App {
         let rootDir = root
         let catchAllPath = if (prefix.size > 0 && prefix.toRuneArray()[prefix.size - 1] == r'/') {
@@ -160,14 +324,16 @@ public class App {
         } else {
             prefix + "/*"
         }
-        router.addRoute("GET", catchAllPath, wrapSingle({ ctx: Ctx =>
+        let handler: Handler = { ctx: Ctx =>
             let filePath = ctx.params("*")
             if (let Some(fullPath) <- resolveStaticAssetPath(rootDir, filePath)) {
-                ctx.sendFile(fullPath)
+                sendNegotiatedStaticAsset(ctx, fullPath)
             } else {
                 ctx.sendStatus(404)
             }
-        }))
+        }
+        router.addRoute("GET", catchAllPath, wrapSingle(handler))
+        router.addRoute("HEAD", catchAllPath, wrapSingle(handler))
         this
     }
 
@@ -177,7 +343,7 @@ public class App {
     public func staticSpa(prefix: String, root: String, indexFile!: String = "index.html"): App {
         let rootDir = root
         let fallbackPath = rootDir + "/" + indexFile
-        let serveFallback: Handler = { ctx: Ctx => ctx.sendFile(fallbackPath) }
+        let serveFallback: Handler = { ctx: Ctx => sendNegotiatedStaticAsset(ctx, fallbackPath) }
         let normalizedPrefix = if (prefix.size > 0 && prefix.toRuneArray()[prefix.size - 1] == r'/') {
             let runes = prefix.toRuneArray()
             var s = ""
@@ -198,7 +364,7 @@ public class App {
         let handler: Handler = { ctx: Ctx =>
             let filePath = ctx.params("*")
             if (let None <- normalizeStaticAssetRequestPath(filePath)) {
-                ctx.sendFile(fallbackPath)
+                sendNegotiatedStaticAsset(ctx, fallbackPath)
                 return
             }
             let fullPath = resolveStaticAssetPath(rootDir, filePath) ?? fallbackPath
@@ -209,9 +375,9 @@ public class App {
                 false
             }
             if (shouldServeStatic) {
-                ctx.sendFile(fullPath)
+                sendNegotiatedStaticAsset(ctx, fullPath)
             } else {
-                ctx.sendFile(fallbackPath)
+                sendNegotiatedStaticAsset(ctx, fallbackPath)
             }
         }
         router.addRoute("GET", catchAllPath, wrapSingle(handler))
@@ -222,9 +388,29 @@ public class App {
     // ── WebSocket ──
 
     public func ws(path: String, handler: WsHandler): App {
+        ws(path, [], WebSocketOptions(), handler)
+    }
+
+    public func ws(path: String, subProtocols: Array<String>, handler: WsHandler): App {
+        ws(path, subProtocols, WebSocketOptions(), handler)
+    }
+
+    public func ws(path: String, options: WebSocketOptions, handler: WsHandler): App {
+        ws(path, [], options, handler)
+    }
+
+    public func ws(
+        path: String,
+        subProtocols: Array<String>,
+        options: WebSocketOptions,
+        handler: WsHandler
+    ): App {
         let wsFunc: Handler = { ctx: Ctx =>
             try {
-                let conn = ctx.upgradeWebSocket()
+                let conn = ctx.upgradeWebSocketWithSubProtocolsAndOptions(
+                    subProtocols,
+                    options
+                )
                 handler(conn)
             } catch (e: Exception) {
                 println("[Ignite] WebSocket error: ${e.message}")
@@ -340,7 +526,14 @@ public class App {
     // ── Shutdown hooks ──
 
     public func onShutdown(hook: () -> Unit): App {
-        _shutdownHooks.add(hook)
+        synchronized(_shutdownMutex) {
+            if (_shutdownState != 0) {
+                throw IllegalStateException(
+                    "cannot register shutdown hook after shutdown already started"
+                )
+            }
+            _shutdownHooks.add(hook)
+        }
         this
     }
 
@@ -365,8 +558,68 @@ public class App {
         serverEngine(engine)
     }
 
+    public func useExperimentalNativeH1ServerEngine(): App {
+        serverEngine(SocketServerEngineShell(selectionLabel: "manual-opt-in"))
+    }
+
     public func lastServerTransportTouchpoint(): ?ServerTransportTouchpoint {
         _lastServerTransportTouchpoint
+    }
+
+    public func serverRuntimeSnapshot(): ServerRuntimeSnapshot {
+        let decision = buildAppServerEngineSelectionPolicyDecision(config)
+        var selectedBackend = decision.selectedEngineId
+        var selectedReason = decision.selectedReason
+        var fallbackReason = if (decision.stdxRollbackSelected && decision.tlsConfigured) {
+            decision.selectedReason
+        } else {
+            ""
+        }
+        match (_lastServerTransportTouchpoint) {
+            case Some(touchpoint) =>
+                selectedBackend = if (touchpoint.selectedBackend == "ignite-socket-server-shell") {
+                    "ignite-native-h1"
+                } else {
+                    touchpoint.selectedBackend
+                }
+                selectedReason = touchpoint.selectedReason
+                fallbackReason = if (selectedBackend == "stdx-http-server") {
+                    touchpoint.fallbackReason
+                } else {
+                    ""
+                }
+            case None => ()
+        }
+
+        var counters = ServerRuntimeCounterSnapshot()
+        var metricsAvailable = false
+        if (!decision.tlsConfigured && decision.nativeSocketShellSelected) {
+            if (let Some(provider) <- (_engine as ServerRuntimeObservabilityProvider)) {
+                counters = provider.runtimeCounterSnapshot()
+                metricsAvailable = true
+            }
+        }
+
+        ServerRuntimeSnapshot(
+            appServerBackendPolicyName(config),
+            selectedBackend,
+            selectedReason,
+            fallbackReason,
+            metricsAvailable,
+            if (metricsAvailable) { "native-h1-cleartext" } else { "unavailable" },
+            counters
+        )
+    }
+
+    func ioDriverProbeReportForHttpStream(
+        transferShape: String,
+        positionedRead: Bool
+    ): api2.IoDriverProbeReport {
+        _ioDriverHttpProbeCatalog.reportFor(transferShape, positionedRead)
+    }
+
+    func ioDriverProbeCatalogInitializedReportCount(): Int64 {
+        _ioDriverHttpProbeCatalog.initializedReportCount()
     }
 
     public func lastServerStartupObserveEvent(): ?ServerStartupObserveEvent {
@@ -378,7 +631,62 @@ public class App {
         _lastJinguiAcceptedTransportSessionSnapshot
     }
 
+    public func appTlsDefaultMutationDryRunGate(
+        evidence: AppTlsDefaultMutationDryRunEvidence
+    ): AppTlsDefaultMutationDryRunGate {
+        buildAppTlsDefaultMutationDryRunGate(evidence)
+    }
+
+    public func appTlsDefaultMutationApplyGate(
+        evidence: AppTlsDefaultMutationApplyGateEvidence
+    ): AppTlsDefaultMutationApplyGate {
+        buildAppTlsDefaultMutationApplyGate(evidence)
+    }
+
+    public func appTlsLiveIngressConsumptionGate(
+        evidence: AppTlsLiveIngressConsumptionEvidence
+    ): AppTlsLiveIngressConsumptionGate {
+        buildAppTlsLiveIngressConsumptionGate(evidence)
+    }
+
+    public func appTlsDefaultSelectionMutationGate(
+        evidence: AppTlsDefaultSelectionMutationEvidence
+    ): AppTlsDefaultSelectionMutationGate {
+        buildAppTlsDefaultSelectionMutationGate(evidence)
+    }
+
     // ── Server lifecycle ──
+
+    func applyConfiguredServerEnginePolicy(): Unit {
+        let decision = buildAppServerEngineSelectionPolicyDecision(config)
+        if (decision.stdxRollbackSelected) {
+            _engine = StdxServerEngine()
+            return
+        }
+        _engine = SocketServerEngineShell(selectionLabel: decision.selectionLabel)
+    }
+
+    func shouldUseConfiguredStdxServerEngineFallback(): Bool {
+        isStdxServerBackendHint(resolveAppServerBackendHint(config))
+    }
+
+    func shouldUseConfiguredNativeH1ServerEngine(): Bool {
+        if (!config.allowExperimentalServerBackend) {
+            return false
+        }
+        if (config.tlsCertFile.size > 0 || config.tlsKeyFile.size > 0) {
+            return false
+        }
+        isNativeH1ServerBackendHint(resolveAppServerBackendHint(config))
+    }
+
+    func isNativeH1ServerBackendHint(raw: String): Bool {
+        isAppNativeH1ServerBackendHint(normalizeAppServerBackendHint(raw))
+    }
+
+    func isStdxServerBackendHint(raw: String): Bool {
+        isAppStdxServerBackendHint(normalizeAppServerBackendHint(raw))
+    }
 
     public func listen(addr: String, port: UInt16): Unit {
         setupSwaggerRoute()
@@ -412,11 +720,12 @@ public class App {
             pidStr = "${getProcessId()}"
         } catch (_: Exception) { }
         let currentPid = pidStr
+        let resolvedBackendHint = resolveAppServerBackendHint(config)
         let transportRoutingBundle = buildServerTransportRoutingBundle(
             addr,
             port,
             hasTls,
-            preferredBackendHint: config.serverPreferredBackendHint,
+            preferredBackendHint: resolvedBackendHint,
             allowExperimental: config.allowExperimentalServerBackend
         )
         let transportTouchpoint = resolveServerTransportTouchpoint(
@@ -442,7 +751,8 @@ public class App {
             config.tlsCertFile,
             config.tlsKeyFile,
             config.enableTlsPrecheck,
-            serverPreferredBackendHint: config.serverPreferredBackendHint,
+            concurrency: config.concurrency,
+            serverPreferredBackendHint: resolvedBackendHint,
             allowExperimentalServerBackend: config.allowExperimentalServerBackend,
             preparedTlsMaterialLoader: preparedTlsMaterialLoader,
             transportRoutingBundle: Some(transportRoutingBundle),
@@ -571,7 +881,8 @@ public class App {
                 try {
                     if (let Some(event) <- waitForInprocStartupObserve(this, port)) {
                         if (event.phase == "failed") {
-                            if (event.failureCode == "ADDRESS_IN_USE") {
+                            if (event.failureCode == "ADDRESS_IN_USE" ||
+                                event.failureCode == "PERMISSION_DENIED") {
                                 continue
                             }
                             throw Exception(
@@ -594,11 +905,60 @@ public class App {
     }
 
     public func shutdown(): Unit {
-        stopNetworkMonitor()
-        for (hook in _shutdownHooks) {
-            hook()
+        var ownsShutdown = false
+        var settledFailure: ?Exception = None
+        synchronized(_shutdownMutex) {
+            if (_shutdownState == 0) {
+                _shutdownState = 1
+                ownsShutdown = true
+            } else {
+                _shutdownCondition.waitUntil { => _shutdownState == 2 }
+                settledFailure = _shutdownFailure
+            }
         }
-        _engine.shutdown()
+        if (!ownsShutdown) {
+            if (let Some(failure) <- settledFailure) {
+                throw failure
+            }
+            return
+        }
+
+        var shutdownFailure: ?Exception = None
+        var firstHookFailure: ?Exception = None
+        try {
+            stopNetworkMonitor()
+            if (let Some(provider) <- (_engine as ServerEngineStopAcceptingProvider)) {
+                provider.stopAccepting()
+            }
+            for (hook in _shutdownHooks) {
+                try {
+                    hook()
+                } catch (e: Exception) {
+                    match (firstHookFailure) {
+                        case None => firstHookFailure = Some(e)
+                        case Some(_) => ()
+                    }
+                }
+            }
+            if (let Some(failure) <- firstHookFailure) {
+                throw failure
+            }
+        } catch (e: Exception) {
+            shutdownFailure = Some(e)
+        }
+        try {
+            _engine.shutdown()
+        } catch (e: Exception) {
+            shutdownFailure = Some(e)
+        }
+        synchronized(_shutdownMutex) {
+            _shutdownFailure = shutdownFailure
+            _shutdownState = 2
+            _shutdownCondition.notifyAll()
+        }
+        if (let Some(failure) <- shutdownFailure) {
+            throw failure
+        }
     }
 
     // ── Internal ──
@@ -1116,6 +1476,15 @@ func sendHandleForTestRequest(
             let requestBuilder = HttpRequestBuilder()
                 .method(normalizeHttpMethod(method))
                 .url(url)
+            var explicitHost = false
+            for ((name, _value) in headers) {
+                if (name.trimAscii().toAsciiLower() == "host") { explicitHost = true }
+            }
+            if (!explicitHost && !path.startsWith("http://") && !path.startsWith("https://")) {
+                // Transport ports vary between test calls; logical application
+                // authority must remain stable for routing/cache/idempotency.
+                requestBuilder.header("Host", "localhost")
+            }
             for ((k, v) in headers) {
                 requestBuilder.header(k, v)
             }
@@ -1242,7 +1611,7 @@ func resolveInprocTestPortLeaseRoot(rootOverride: String): String {
             return trimmed
         }
     }
-    "/tmp/ignite_handle_for_test_port_leases"
+    getTempDirectory().join("ignite_handle_for_test_port_leases").toString()
 }
 
 func tryClaimCrossProcessInprocTestPortLease(

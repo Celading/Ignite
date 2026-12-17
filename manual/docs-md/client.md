@@ -137,6 +137,156 @@ let client = RestClient().useRetry(ClientRetryConfig(
 - 默认更适合幂等请求
 - 单次请求可用 `request().retry(...)` 覆盖
 - 不想重试时可用 `disableRetry()`
+- 对配置为可重试的状态码，若响应带有合法的 `Retry-After` 整数
+  delta-seconds 或 IMF-fixdate（RFC1123 的 `GMT` 形式），Ignite 会先排空
+  该响应，再按“本地指数退避
+  与服务端延迟取较大值”的结果重放；最终等待不会超过 `maxDelayMs`
+- HTTP-date 按请求重试时的 UTC 系统时钟计算；过去日期视为零服务端延迟，
+  超远未来日期仍由 `maxDelayMs` 截断；日期差在当前响应排空后计算，排空耗时
+  不会被重复加到绝对日期等待中
+- 非 GMT 日期、旧式 RFC850/asctime 日期、负数、浮点值与非法值不作为服务端
+  延迟，仍按本地退避执行；Ignite 不承诺替主机同步系统时钟
+- `Retry-After` 不会放宽现有幂等方法、最大尝试次数或 one-pass body 禁止重放
+  的边界
+
+### Request cancellation
+
+当调用方已经放弃请求时，可以把一个线程安全、单向生效的 token 交给单次
+`RequestBuilder`：
+
+```cangjie
+let token = ClientCancellationToken()
+
+let future = spawn {
+    client.request()
+        .method("GET")
+        .url("http://127.0.0.1:8080/work")
+        .cancellation(token)
+        .send()
+}
+
+// 由调用方在超时、上游断开或业务退出时触发
+token.cancel()
+```
+
+- `cancel()` 是幂等的；token 一旦取消不会恢复，可被多个执行流安全读取
+- 已取消的 token 会在 transport dispatch 前抛出
+  `ClientCancellationException`，其 `phase` 为 `pre_dispatch`
+- Ignite 自己持有的 `Retry-After` 和 transport-error backoff 等待会分片检查
+  token；取消后不会继续 replay，异常 `phase` 为 `retry_wait`
+- 取消会进入 client observe/error hook，稳定分类为
+  `CANCELLED / client_cancelled / retryable=false / connectionConsumed=false`
+- `withCancellation(token)` 是 `cancellation(token)` 的等价写法
+- 当前契约不打断已经阻塞在底层的 connect/read/write；这些调用仍由既有
+  read/write/transport timeout 收口。它也不是通用 task cancellation、OS
+  signal 或 Native H2 multiplex stream cancellation
+
+### Byte-range download resume validation
+
+已有本地文件前缀、准备从确定的字节偏移继续下载时，可让单次请求同时发送
+`Range` 与可选的 `If-Range`，并让 Ignite 校验服务端确实从同一偏移继续：
+
+```cangjie
+let response = client.request()
+    .method("GET")
+    .url("http://127.0.0.1:8080/artifact.bin")
+    .resumeDownloadFrom(1048576, "\"artifact-etag-v3\"")
+    .send()
+
+// 只有通过 206 / Content-Range 起点校验后才会返回；调用方再自行追加
+let continuation = response.bodyStream()
+```
+
+- offset 必须大于零，请求方法必须是 `GET`；方法会投影
+  `Range: bytes=<offset>-`，双参数版本还会投影调用方提供的 `If-Range`
+- `withDownloadResumeFrom(...)` 是同义写法
+- Ignite 只接受一个合法的 `Content-Range: bytes start-end/total`，且状态必须
+  是 `206`、`start` 必须精确等于请求 offset；忽略 Range 的 `200`、缺失/重复/
+  非法 Content-Range 和起点不匹配都会失败
+- 失败前会排空并结算当前响应，再抛出 `ClientDownloadResumeException`；observe
+  分类为 `PROTOCOL / response_validate / resume_response_invalid / retryable=false`
+- 这是响应安全校验，不是下载器：Ignite 不创建或追加文件，不发现 ETag/日期，
+  不做 checksum、已有前缀校验、自动 reconnect、半途断线续传、multipart range
+  或压缩表示协商；这些仍由调用方拥有
+
+### Native H1 redirect policy
+
+Native H1 默认仍会跟随最多 10 次同 scheme redirect，并在跨 origin 时移除
+`Authorization`、proxy authorization、Cookie 与 Host。调用方需要收紧单次请求时，
+可以显式附加策略：
+
+```cangjie
+let response = client.request()
+    .method("GET")
+    .url("http://127.0.0.1:8080/start")
+    .redirectPolicy(ClientRedirectPolicy(
+        maxHops: 2,
+        allowCrossOrigin: false
+    ))
+    .send()
+```
+
+- `disableRedirects()` 会直接返回第一个 3xx 响应，不读取或跟随 `Location`
+- `withRedirectPolicy(...)` 是 `redirectPolicy(...)` 的同义写法；`maxHops` 不能为负
+- hop 上限或跨 origin 拒绝会先排空当前响应，再抛出
+  `ClientRedirectPolicyException`；observe 分别给出
+  `redirect_limit_exceeded` 或 `redirect_cross_origin_denied`，且
+  `connectionConsumed=true`
+- 显式策略当前只属于 Native H1。把它交给 stdx 或 Native H2 会在网络 I/O 前以
+  `redirect_backend_unsupported` 拒绝，不会静默忽略
+- 策略不放宽既有 scheme-change 拒绝，也不改变一次性 stream body 在 307/308
+  replay 时的安全限制；它不是浏览器 redirect/cache/cookie policy
+
+### Proxy policy
+
+稳定的 stdx Client 会在没有显式策略时沿用 stdx 行为，从进程环境读取
+`http_proxy` / `https_proxy`。生产环境如果不希望代理来源隐式变化，应在构造
+`RestClient` 时明确选择代理或禁用代理：
+
+```cangjie
+let proxied = RestClient(
+    httpProxy: "http://127.0.0.1:8080",
+    httpsProxy: "http://127.0.0.1:8443"
+)
+
+let direct = RestClient(noProxy: true)
+```
+
+- `httpProxy` 只作用于 HTTP 目标，`httpsProxy` 只作用于 HTTPS 目标；地址格式
+  由 stdx `ClientBuilder` 校验
+- `noProxy: true` 不能与显式代理地址混用
+- 未提供这三项时保留 stdx 的系统环境代理默认值；Ignite 不修改进程环境，也
+  不另行解析 `NO_PROXY`
+- 显式选择 Ignite Native H1/H2 时不会静默绕过同 scheme 的显式代理，而是在
+  网络 I/O 前失败；Native backend 也不读取系统代理环境变量，Native
+  proxy/CONNECT tunnelling 尚未提供
+- 当前仓内真实 wire 证明覆盖 HTTP absolute-form 与 no-proxy direct-form；HTTPS
+  CONNECT、代理认证和跨平台环境变量矩阵仍是后续边界
+
+### Native cleartext endpoint override
+
+当部署系统已经为一个逻辑主机选定明确端点、但本机 DNS 暂时不可用时，可以只
+为 Ignite Native 明文 H1/H2 指定 TCP 建连主机，同时保留 URL 中的逻辑主机：
+
+```cangjie
+let client = RestClient(poolSize: 4)
+    .allowExperimentalTransport()
+    .preferTransportBackend("ignite-native-h1-client")
+    .nativeHostOverride("orders.internal", "10.0.12.34")
+
+let response = client.get("http://orders.internal:8080/health")
+```
+
+- TCP 连接会发往 `10.0.12.34:8080`，HTTP/1.1 `Host` 或 HTTP/2
+  `:authority` 仍为 `orders.internal:8080`
+- `request().nativeHostOverride(...)` 可覆盖 client 默认值；匹配按不区分大小写
+  的完整逻辑 host 进行，`logicalHost` 参数只填写 host，不包含 scheme 或路径
+- 连接池身份同时包含逻辑 origin 与显式 connect host，切换端点不会复用旧端点
+  的空闲连接
+- 该策略只对显式 Native cleartext H1/H2 生效；stdx 或 HTTPS 选择会在网络 I/O
+  前失败，不会静默忽略配置
+- 这不是系统 DNS resolver、TTL/cache、轮询、多地址 failover、IPv4/IPv6 选择或
+  服务发现实现；Native TLS/SNI endpoint override 也尚未纳入本能力
 
 ### Hook
 
@@ -244,6 +394,89 @@ client.useX509Verify(X509VerifyOption(
 
 如果目标地址不是 HTTPS，而你要求了 `requireHttps`，客户端会在发起网络请求前就给出失败。
 
+## Native H1 HTTPS Preview
+
+`RestClient` 默认 HTTPS 仍走稳定的 stdx Client。需要验证 Ignite 自研 H1
+传输与 JinguiSSL Contract TLS1.3 时，必须显式提供信任材料：
+
+```cangjie
+import ignite.client.*
+import ignite.native_tls.NativeTls13ClientConfig
+
+let client = RestClient()
+    .preferTransportBackend("ignite-native-h1-client")
+    .useNativeTls(NativeTls13ClientConfig(
+        trustAnchorsPemBundle,
+        "api.example.com",
+        alpnProtocols: ["http/1.1"]
+    ))
+
+let response = client.get("https://api.example.com/health")
+println(response.status)
+response.discard()
+```
+
+这条 Preview 会由 Ignite 持有 TCP socket，JinguiSSL Contract 负责 TLS1.3
+握手推导、证书/hostname policy、client Finished 和 application-data record。
+当前不自动读取系统 CA；完整消费可复用响应后，同源且信任策略完全一致的 H1
+TLS 连接会进入有界连接池。提前关闭、错误、close-delimited 或
+`Connection: close` 都会淘汰连接。H1 backend 协商到 `h2` 会明确失败，不会
+偷偷降级为 H1 或 stdx。
+
+## Native H2 HTTPS Preview
+
+需要让现有 Native H2 HPACK、流控和 streamed-response lifecycle 运行在
+TLS1.3 上时，显式选择 H2 backend 并只提供 `h2` ALPN：
+
+```cangjie
+let client = RestClient()
+    .allowExperimentalTransport()
+    .preferTransportBackend("ignite-native-h2-client")
+    .useNativeTls(NativeTls13ClientConfig(
+        trustAnchorsPemBundle,
+        "api.example.com",
+        alpnProtocols: ["h2"]
+    ))
+
+let response = client.get("https://api.example.com/health")
+println(response.status)
+response.discard()
+```
+
+这条路径不另造一套 H2 parser：TLS record 解密后的字节直接进入现有 Native
+H2 Client 主电路。普通 `request().send()` 完整消费 streamed response lease 后，
+同源且信任策略完全一致的 TLS H2 连接可顺序归池；提前关闭会发送 CANCEL 并
+淘汰连接。普通入口仍是每连接一个公开 streamed response lease。
+
+需要显式并发多路 lease 时，可以打开 Preview session：
+
+```cangjie
+let session = client.openNativeTlsH2Session(
+    "https://api.example.com",
+    maxConcurrentStreams: 8
+)
+try {
+    let a = spawn {
+        session.send(NativeH2BatchRequest("GET", "/a").deadline(Duration.second))
+    }
+    let b = spawn { session.send(NativeH2BatchRequest("GET", "/b")) }
+    println(a.get(Duration.second * 5).body())
+    println(b.get(Duration.second * 5).body())
+} finally {
+    session.close()
+}
+```
+
+该 session 支持 buffered、精确长度和未知长度 one-pass request stream，以及显式
+`NativeH2BatchRequest.deadline(Duration)` 的逐 stream deadline。deadline 到期只发送
+该 stream 的 `RST_STREAM(CANCEL)`，兄弟 stream 和物理连接可继续复用。所有
+stream 完整 settle 后连接才可归池；带活跃 lease 关闭会淘汰连接。幂等 buffered
+请求可使用 `sendWithRetry(...)` 做 status replay；传入
+`reconnectOnConnectionFailure: true` 时，idle session 还可在响应头前断传输后
+退役旧 TLS 连接、重新握手并有界回放。one-pass body、非幂等方法、并发 lease
+迁移、response-body recovery、redirect retry、production priority 与系统 CA
+仍未提供。
+
 ## 响应读取与大包读取
 
 `ClientResponse` 提供这些常见能力：
@@ -263,6 +496,12 @@ client.useX509Verify(X509VerifyOption(
 - `transportTouchpoint()` — 从响应头回放出 `ClientTransportTouchpoint`
 
 这些诊断方法仅解析响应头，不受 body 是否已读、是否 discard 的影响。
+
+Native H1/H2 在内部以 Ignite 自有的扁平字段保存响应头；重复字段保持原顺序，
+`header(name)` 大小写无关地读取首值，`headerValues(name)` 返回全部值。公开
+`ClientResponse(HttpResponse)` 与 `headers` stdx 兼容面仍然保留，并且兼容对象上
+已有的 raw-header 修改仍会被上述读取方法看到。这个兼容面不代表 proxy provider
+或最终 stdx 依赖已经移除。
 
 处理大响应时，建议走 `bodyStream()` 流式读取或用 `discard()` 及时排空，不要把所有请求都当成小 JSON 用 `bodyBytes()` 读完。
 

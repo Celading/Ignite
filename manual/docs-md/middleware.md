@@ -31,6 +31,12 @@ app.use(securityMiddleware())
 app.use(compressMiddleware())
 ```
 
+可选 buffered 响应默认还要求压缩后至少净省 `64` bytes；不足时回退
+identity，避免为微小 wire 收益支付 codec 与 content-coding 成本。可通过
+`CompressConfig(minSavingsBytes: ...)` 调整门槛，或用
+`skipIfNoGain: false` 显式关闭收益门。客户端拒绝 identity 时，协议要求优先，
+不会因为该门槛泄漏未编码表示。
+
 ## 安全类
 
 ### `securityMiddleware`
@@ -50,7 +56,7 @@ app.use(compressMiddleware())
 
 ### `csrfMiddleware`
 
-采用双提交 Cookie 思路做 CSRF 校验，适合仍然保留 Cookie 会话的管理端或表单类服务。
+写请求必须显式提交与 Cookie 相等的 header token，并绑定可用的会话上下文；token 原子单次消费。会话认证中应先安装 sessionMiddleware。完整配置与迁移见[中间件隔离说明](middleware-hardening.md)。
 
 ### `basicAuthMiddleware`
 
@@ -156,14 +162,15 @@ app.use(compressMiddleware())
 
 ### `cacheMiddleware`
 
-做内存缓存 GET 响应，适合轻量只读接口和静态型数据输出。
+缓存可安全共享的 buffered GET 200 响应，区分查询和协商头，绕过身份请求、private/no-store、Set-Cookie 和不可重放响应，并保留状态与应用头。自定义存储需支持完整响应 snapshot，见[中间件隔离说明](middleware-hardening.md)。
 
 ### `compressMiddleware`
 
 当前 `0500` 公开压缩能力的基线是：
 
 - 已支持：`gzip`、`deflate`
-- 当前未支持：`br` / Brotli
+- 0800 Preview 可显式开启：`zstdEnabled: true`（RAW/RLE baseline）
+- 0800 Preview 可显式开启：`brotliEnabled: true`（RAW + 单字节 RLE/LZ77 baseline）
 - 当两者都可接受且权重相同，默认优先 `gzip`
 
 同时它还支持：
@@ -172,7 +179,9 @@ app.use(compressMiddleware())
 - 最小压缩体积阈值 `minBytes`
 - `skipIfNoGain`，避免压缩后反而变大
 
-如果你需要 Brotli，请把它视作外部扩展方向，而不是当前主仓已默认落地能力。
+Zstd/Brotli baseline 默认关闭，并保留 buffered `skipIfNoGain` 回退；它们
+不代表完整 sequence/context/FSE/Huffman、字典或质量调优已经完成。动态
+stream 在无法预知最终收益时，仅在 `skipIfNoGain: false` 下启用。
 
 ### `etagMiddleware`
 
@@ -182,7 +191,7 @@ app.use(compressMiddleware())
 
 ### `sessionMiddleware`
 
-提供会话 ID Cookie 与 SessionStore 组合，适合仍需要服务端会话态的管理端场景。
+提供服务器签发的会话 ID、访问时原子过期校验与续期，以及登录后 regenerateSession。默认 store 按中间件实例隔离；共享需显式传入。自定义 backend 必须支持 AtomicSessionStore，见[中间件隔离说明](middleware-hardening.md)。
 
 ### `redirectMiddleware`
 
@@ -206,7 +215,7 @@ app.use(compressMiddleware())
 
 ### `idempotencyMiddleware`
 
-围绕 `X-Idempotency-Key` 做请求幂等控制，适合支付、任务派发、重试写请求等场景。
+围绕 `X-Idempotency-Key` 原子占位：同键并发返回 409，完成后重放 buffered 响应，同键不同请求体返回 409，并隔离路由与身份。支付和外部任务副作用仍需业务持久化保证；流式、失败与重启边界以及自定义存储迁移见[中间件隔离说明](middleware-hardening.md)。
 
 ### `proxyMiddleware`
 
@@ -214,18 +223,19 @@ app.use(compressMiddleware())
 
 `ProxyConfig` 新增可选的 `tlsConfig: ?TlsClientConfig` 入参，当上游目标为 `https` 时，通过 `ClientBuilder.tlsConfig(tc)` 将 TLS 配置注入出站连接。如果不设置，当前主线仍会保留旧的 missing-TLS boundary；在要求显式 TLS 配置的运行时上，会直接停在 `TLS must be configured` 这一层。设置后可通过 `TlsClientConfig.verifyMode` 控制证书校验策略，并让 proxy 继续越过这道旧边界。
 
-在 `ig0600` 当前实现里，`proxyMiddleware` 已经补上几条更实用的 payload-path 行为：
+当前 `proxyMiddleware` 已经补上几条更实用的 payload-path 行为：
 
 - 透传并保留原始 query string
 - 过滤 `connection`、`transfer-encoding` 这类 hop-by-hop 头，避免把 HTTP/1.1 语义头硬塞进不合适的链路
 - 大请求体转发时，若请求体尚未被上层读成内存、且 framing 可安全确定，会直接把请求 `InputStream` 转发给上游，而不是默认整包缓冲
 - 大文件或未知长度响应回传时，会直接 relay 上游响应体，不再强制先读完整包
 
-当前仍保留一条保守约束：
+未知长度请求体现在采用下面的显式策略：
 
-- 如果上游目标是 `https`，并且当前请求体长度未知，框架会默认先落临时文件、补 `content-length` 后再转发，避免错误地发送 `Transfer-Encoding` 到潜在 HTTP/2 链路
-- 这条 `https unknown-length -> temp-file fallback` 回退现在已由回归测试锁住；即使上游连接最终失败，也不会悄悄退回到错误的分块转发语义
-- 如果你想跑一条更聚焦的 maintainer probe，当前也可以直接执行 `./manual/samples/proxy_transport_acceptance/probe.sh`
+- 默认只挂载一次原始请求 `InputStream`，不先读入内存或临时文件；HTTP/1.1 出站由 `transfer-encoding: chunked` 完成 framing，HTTP/2 客户端会移除 hop-by-hop 的 `transfer-encoding` 并用 DATA 帧承载同一条流
+- 只有显式设置 `bufferUnknownLengthBodyToFile: true` 时，才先落临时文件、补 `content-length` 后重放；`maxBufferedBodyBytes` 只约束这条显式 fallback
+- 当前主机上的 stdx TLS 初始化仍会在真实握手前触发既有的 `TlsContext.createContext` / unsafe-libcrypto abort，所以本次回归证明默认决策、HTTP/1.1 明文 wire relay、显式 fallback 与清理语义，不声称已完成本机 HTTPS/H2 互操作验收
+- 聚焦维护者探针可直接执行 `./manual/samples/proxy_transport_acceptance/probe.sh`
 
 ## 组合建议
 

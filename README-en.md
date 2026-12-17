@@ -1,17 +1,17 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Cangjie-Ignite-ff6b35?style=for-the-badge&labelColor=1a1a2e" alt="Ignite" />
-  <img src="https://img.shields.io/badge/version-0.7.8-blue?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
+  <img src="https://img.shields.io/badge/version-0.8.17-orange?style=for-the-badge&labelColor=1a1a2e" alt="Version" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-green?style=for-the-badge&labelColor=1a1a2e" alt="License" />
 </p>
 <div align="center">
 <pre style="background:#00000000">
 ┌─────────────────────────────────────────────────────┐
-│                  <span style="color:#88C0D0;">Ignite v0.7.8</span>                     │
+│                 <span style="color:#88C0D0;">Ignite v0.8.17</span>                     │
 │  <span style="color:#6EB186;">http://127.0.0.1:8080</span><span style="color:#9AA0A6;"> || (bound on 0.0.0.0:8080)</span>   │
 │                                                     │
 │ Touchpoints <span style="color:#666666;">.........</span> 16  Processes <span style="color:#666666;">............</span> 1  │
 │ Prefork <span style="color:#666666;">.......</span> Disabled  PID <span style="color:#666666;">..............</span> 67271  │
-│                                      <span style="color:#8A8A8A;"><i>_Ignite 0.7.8</i></span> │
+│                                     <span style="color:#8A8A8A;"><i>_Ignite 0.8.17</i></span> │
 └─────────────────────────────────────────────────────┘
 </pre>
 </div>
@@ -34,7 +34,8 @@
 </p>
 
 <p align="center">
-  <a href="https://atomgit.com/Cinexus/ignite-cangjie">Repository</a> ·
+  <a href="https://gitcode.com/cinyu/ignite-cangjie">GitCode</a> ·
+  <a href="https://github.com/Celading/Ignite">GitHub mirror</a> ·
   <a href="https://pkg.cangjie-lang.cn/package/ignite">Package registry</a>
 </p>
 
@@ -48,13 +49,19 @@ Cangjie is a programming language by Huawei. **Ignite** is a web framework built
 
 We believe a good framework should be as light as a leaf and yet strike like flint. We took **“叶” (leaf)** for agility and **“燧” (flint)** for ignition, and named it **叶燧 (Ignite)**.
 
-## Current Status (0.7.8)
+## Current Status (0.8.17 Preview)
 
-- `0700` is now the active public/governance line: the goal is not only to add features, but to keep the current capability set easier to hand off, audit, and recover on cloud runs.
-- `H1` is the current ready-now intake lane: `hello / api / client / files` already cover the most practical first-run and payload/stream/client paths.
-- `H2` remains a guarded intake lane: there is smoke, guard, and honest writer/sendStream wording, but Ignite does not claim full commodity-grade closure yet.
-- the self-hosted `server-socket` runway now has a deeper parser/session/body/writer/runtime-experiment ladder, but it is still runway/experiment truth rather than a default public engine switch.
-- for the public baseline and milestone timeline, see `manual/docs-md/README.md`, `CHANGELOG.MD`, and `CHANGELOG-en.MD`.
+- Cleartext HTTP/1.1 now defaults to Ignite native H1, with an explicit `stdx-default` rollback.
+- Native H1 client, WebSocket, SSE, streamed responses, and request body limits have real socket regressions; ordinary `app.ws(...)` uses the Ignite-owned WebSocket when Native H1 is selected.
+- Native H1 Server/Client contain authority, request-target, framing, metadata, timeout, and `Expect` failures before App dispatch or body exposure; 100-continue is supported, while classified bad requests receive fixed bodyless 400/408/414/417/431/505 responses.
+- Native H2 server/client include bounded multiplexing, complete HPACK Huffman, a bounded dynamic table, flow-control recovery, cleartext/TLS concurrent stream leases, and buffered/exact-length/unknown-length request streams. The server still requires an explicit cleartext prior-knowledge engine and does not provide H2 WebSocket.
+- Native H2 also covers bounded admission/deadline/priority, handler-time HEADERS/DATA, SSE close, response transforms, and explicit pre-header reconnect replay; these remain Preview capabilities rather than production scheduling or automatic-retry promises.
+- HTTPS keeps the stable stdx TLS path by default; JinguiSSL native TLS/ALPN remains experimental opt-in.
+- Native TLS client pools now expose bounded idle lifecycle snapshots, while native H1 exposes backend selection, fallback reasons, connection/request counters, and expected timeout/reset containment.
+- SeaJson exposes a `JsonWriterEncodable -> OutputStream` path; classic `ctx.json(String)` still sends a complete string.
+- Dynamic gzip/deflate now use Ignite-owned safe Cangjie codecs; Zstd and Brotli have opt-in RAW/RLE Preview baselines, while precompressed `.zst/.br` assets remain supported.
+
+See the [0800 Preview boundary](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/ig0800-preview.md) for complete rollback notes, and the [Native H2 quickstart](https://gitcode.com/cinyu/ignite-cangjie/blob/ig0800/manual/docs-md/h2-quickstart-0800.md) for the executable server/client path. The public milestone timeline remains in `CHANGELOG.MD` and `CHANGELOG-en.MD`.
 
 ```
                 ┌─────────────────────────────────────────┐
@@ -84,19 +91,36 @@ We believe a good framework should be as light as a leaf and yet strike like fli
 - Cangjie standard extension library [`cangjie-stdx`](https://gitcode.com/Cangjie/cangjie_stdx/releases/v1.1.0-beta.24.1)
   - For [Cangjie nightly (with stdx)](https://gitcode.com/Cangjie/nightly_build) if needed
 - Platforms: see the support matrix below for the exact OS / platform lines.
+- First-run build or link failures (stdx directory name, macOS `SDKROOT`, missing static libraries): see [first-run environment](manual/docs-md/first-run-environment.md) for the error → fix table.
 
 ### Adding dependencies
 
-#### Add dependency in `cangjie.toml`
+#### Choose one source in `cjpm.toml`
+
+Stable package-center release:
 
 ```toml
-[package]
-..... # In the dependency group under [package], add:
 [dependencies]
-    Ignite = { git = "https://gitcode.com/Cinyu/Ignite-cangjie" }
+ignite = "0.7.7"
 ```
 
-#### Using the package registry
+Ignite 0800 Preview from GitCode:
+
+```toml
+[dependencies]
+ignite = { git = "https://gitcode.com/cinyu/ignite-cangjie.git", branch = "ig0800" }
+```
+
+Ignite 0800 Preview from GitHub:
+
+```toml
+[dependencies]
+ignite = { git = "https://github.com/Celading/Ignite.git", branch = "ig0800" }
+```
+
+The package key is lowercase `ignite`. Choose exactly one source. Normal applications should declare only Ignite; `jinguissl`, `seajson`, and `lisi` are transitive dependencies and should only be declared directly by provider maintainers or consumers that intentionally lock provider source revisions.
+
+#### Package registry configuration
 
 Refer to `cangjie-repo.toml.example` to create and configure `cangjie-repo.toml` locally.
 
@@ -145,7 +169,7 @@ If you are using Ignite inside your own application repository rather than valid
 | **HTTP client** | Built-in `RestClient` with builder-style API |
 | **JSON** | `ctx.jsonSerialize` / `ctx.jsonEncode`, optional `Config.jsonEncoder`; `ignite.serializeJson` / `deserializeJson` |
 | **Files & Range** | `ctx.sendFile`, `ctx.download` (attachment name), `ctx.sendFileRange` (HTTP Range 206/416) |
-| **Large body path** | `ctx.saveBodyToFile(path)` can push large request bodies straight to disk without first forcing a full in-memory body cache |
+| **Large body path** | `ctx.saveBodyToFile(path)` avoids an additional explicit Ctx body cache; native H1/H2 still buffer inbound bodies before handler dispatch |
 | **static / staticSpa** | `app.static(prefix, root)` for static only; `app.staticSpa(prefix, root, indexFile)` for static-first + SPA fallback to index |
 | **Graceful shutdown** | `onShutdown` hook for cleanup |
 
@@ -247,7 +271,7 @@ ctx.setCookie("token", value,    // Set-Cookie
 )
 ```
 
-For large uploads, prefer `ctx.saveBodyToFile(path)` so the request body can be pushed directly to disk instead of being forced through `ctx.bodyBytes()` first. For large response bodies, `ctx.sendStream(...)` now has real HTTP/1.1 regression coverage on known-length, unknown-length, and `HEAD` paths; HTTP/2 multi-write behavior still depends on the underlying writer/TLS route and is not claimed closed from README wording alone.
+For large uploads, `ctx.saveBodyToFile(path)` avoids explicitly calling `ctx.bodyBytes()`, but native H1/H2 already buffer the inbound body before dispatch. Size memory budgets using bodyLimit and concurrency; this is not end-to-end streaming ingress. For large response bodies, `ctx.sendStream(...)` now has real HTTP/1.1 regression coverage on known-length, unknown-length, and `HEAD` paths; HTTP/2 multi-write behavior still depends on the underlying writer/TLS route and is not claimed closed from README wording alone.
 
 For per-request state, keep using `ctx.setLocal(...)` / `ctx.getLocal(...)` for string locals, or move to `ctx.setLocalValue(...)` / `ctx.getLocalValue<T>(...)` when a route or middleware needs typed request-scoped values.
 
@@ -545,6 +569,12 @@ app.ws("/chat", { conn =>
 })
 ```
 
+Native H1 WebSocket defaults to a `1 MiB` incoming-message limit. Use
+`WebSocketOptions(maxIncomingMessageBytes: ...)` for an explicit larger bound.
+Keep one active reader per connection; concurrent writers are serialized at
+whole-frame boundaries. H2 extended CONNECT, native WSS, permessage-deflate,
+and client dialing remain outside this Preview surface.
+
 ### Server-Sent Events (SSE)
 
 ```cangjie
@@ -705,7 +735,7 @@ let app = App(config: Config(
 app.listen("0.0.0.0", 443)
 ```
 
-**HTTP/2**: With TLS, the server negotiates `h2`. Verify with `curl -sI --http2 https://localhost:3443/`.
+**HTTP/2**: The stable stdx HTTPS path may negotiate `h2`; verify it with `curl -sI --http2 https://localhost:3443/`. This is not the Ignite Native H2 ServerEngine, which currently accepts cleartext prior knowledge only.
 
 `enableTlsPrecheck` can be set to `false` to fallback to the current "default TLS build only" path. Use this mainly for emergency troubleshooting windows.
 
@@ -840,21 +870,30 @@ ignite/
 
 ## Supported platforms
 
-| OS / Platform | Arch / Line | Status | Notes |
-|:---|:---|:---:|:---|
-| macOS | aarch64 (Apple Silicon) | ✅ | Primary development line |
-| macOS | x86_64 (Intel) | ✅ | Supported |
-| Linux | x86_64 | ✅ | Generic GNU/Linux line |
-| Linux | aarch64 | ✅ | Generic GNU/Linux line |
-| EulerOS | Taishan | ✅ | Tracked separately from the generic Linux ARM line |
-| EulerOS | x86_64 | ✅ | Distro-specific line |
-| Windows | x86_64 | ✅ | Default Windows compatibility line |
-| OpenHarmony | aarch64 | ✅ | Public OHOS compatibility line |
-| OpenHarmony | x86_64 | ✅ | Certified |
-| HarmonyOS | arm64 | ✅ | Device-side deployment line |
-| LoongArch | LoongArch64 | Planned | Reserved for future platform expansion |
+The status below describes evidence currently held by this repository. A target
+entry in `cjpm.toml` is not by itself build, test, package, install, or device
+certification. The current IG0900 verified scope includes macOS arm64 and
+Windows 10 x64 with Cangjie 1.1.3 / stdx 1.1.3.1. Other targets retain the
+evidence boundaries listed below.
 
-> Note: `cjpm.toml` records the default in-repo build targets; this matrix also keeps project validation and certification lines.
+| OS / Platform | Architecture / target | Current evidence | Boundary |
+|:---|:---|:---:|:---|
+| macOS | aarch64 / `aarch64-apple-darwin` | Verified on the current host | Current development host builds/tests; no installer certification claim |
+| macOS | x86_64 / `x86_64-apple-darwin` | Outside the IG0900 verified scope | Target retained for experiments; matching stdx/runtime assets are absent on the current host |
+| Linux | x86_64 / `x86_64-unknown-linux-gnu` | 0.8.17 release baseline built; IG0900 unverified | The exact 1.1.3 replay stopped on host capacity; the target remains experimental, not a current support promise |
+| Linux | aarch64 / `aarch64-unknown-linux-gnu` | Outside the IG0900 verified scope | Target retained for experiments; matching stdx/runtime assets are absent on the current host |
+| EulerOS | Taishan / x86_64 | Outside the IG0900 verified scope | GNU/Linux target reuse is not distribution certification |
+| Windows | x86_64 / `x86_64-w64-mingw32` | Native Windows 10 verification passed | Cangjie 1.1.3 / stdx 1.1.3.1; 1764 full-suite tests and an independent library-source consumer build passed; excludes Windows 11, ARM, installers and runtime-free app certification |
+| OpenHarmony | aarch64 / `aarch64-linux-ohos` | Outside the IG0900 verified scope | Target retained for experiments; OHOS SDK/sysroot, native evidence, and a downstream app owner are absent |
+| OpenHarmony | x86_64 | Currently unsupported | No target declaration and no current acceptance claim |
+| HarmonyOS | arm64 application integration | Outside the IG0900 verified scope | Ignite is a library; no downstream HAP/HSP/HAR app, signing, install, or launch evidence exists |
+| LoongArch | LoongArch64 | Currently unsupported / planned | No current target or build receipt |
+
+“Outside the verified scope” is not a permanent rejection. A future platform
+packet can be reconsidered after it supplies native build/test, package
+projection, downstream-consumer, and environment evidence. Signing,
+installation, launch, and device receipts apply only to a real downstream app;
+`not-applicable` is not a pass.
 
 ## Showcase (叶燧星火)
 
@@ -873,7 +912,7 @@ ignite/
 ### Quick start for this release
 
 - Start with `manual/samples/hello` if you want a 10-second first run.
-- Move to `manual/samples/api` if you want to see routing, JSON, middleware-friendly CRUD flow, and `bindJsonOr400`.
+- Move to `manual/samples/api` if you want to see routing, JSON and middleware-friendly CRUD flow. The sample binds `?title=` from the query string; `bindJsonOr400` is a framework capability covered in *Request bind & validate* above and in `manual/docs-md/api.md`, and is not exercised by that sample.
 - Move to `manual/samples/swagger` if you want to understand Swagger metadata, first-run verification semantics, and `kmode` gating together.
 - Try `manual/samples/client` when you want a full Server/Client round trip with encrypted JSON, multipart, and request-building flow.
 
@@ -901,6 +940,17 @@ Still evaluating Ignite? The fastest path is to try the samples in this order: `
 ## Maintainer note
 
 - **Version**: The single source of truth is `[package].version` in `cjpm.toml` (banner version is read from package metadata at compile time).
+
+## Use HapCLI for stdx environment management
+
+Ignite 0800 still has explicit stdx runtime and platform-link requirements. When HapCLI is installed, let it diagnose the SDK/stdx layout and build with the same target instead of manually assembling static-library paths:
+
+```bash
+hap doctor stdx --project . --target aarch64-apple-darwin
+hap build --project . --target aarch64-apple-darwin
+```
+
+Use `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-w64-mingw32`, or `aarch64-linux-ohos` for the corresponding platforms. HapCLI is currently a Preview tool; see [cli.hap.pub](https://cli.hap.pub). It manages environment diagnosis and build orchestration, but does not imply that Ignite no longer depends on stdx.
 
 ## License
 

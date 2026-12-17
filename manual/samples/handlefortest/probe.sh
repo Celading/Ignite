@@ -44,7 +44,7 @@ detect_stdx_static() {
 
   if [[ -n "${CANGJIE_STDX_PATH:-}" && -d "${CANGJIE_STDX_PATH}" ]]; then
     local hit
-    hit="$(find "${CANGJIE_STDX_PATH}" -maxdepth 4 -type d -path "*/cj_stdx_*_llvm/static" | head -n 1)"
+    hit="$(find "${CANGJIE_STDX_PATH}" -maxdepth 4 -type d -path "*_cjnative/static" -exec test -d '{}/stdx' \; -print | head -n 1)"
     if [[ -n "${hit}" ]]; then
       printf '%s\n' "${hit}"
       return 0

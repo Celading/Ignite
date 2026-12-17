@@ -26,5 +26,5 @@ curl -i http://127.0.0.1:18810/web/app.css
 
 ## 环境变量（仅在自动探测失败时）
 
-- `IGNITE_STDX_STATIC=/path/to/cj_stdx_*_llvm/static`
+- `IGNITE_STDX_STATIC=/path/to/<platform>_<arch>_cjnative/static`（例如 `darwin_aarch64_cjnative/static`）
 - `IGNITE_CJ_RUNTIME_LIB_DIR=/path/to/cangjie/runtime/lib/<platform>`
